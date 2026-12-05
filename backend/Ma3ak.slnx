@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ma3ak.Application/Ma3ak.Application.csproj" />
+    <Project Path="src/Ma3ak.Domain/Ma3ak.Domain.csproj" />
+    <Project Path="src/Ma3ak.Infrastructure/Ma3ak.Infrastructure.csproj" />
+    <Project Path="src/Ma3ak.Web/Ma3ak.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Ma3ak.Tests/Ma3ak.Tests.csproj" />
+  </Folder>
+</Solution>

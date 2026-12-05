@@ -1,0 +1,273 @@
+<mxfile host="Electron" pages="2">
+  <diagram id="App_database" name="App database">
+    <mxGraphModel dx="2570" dy="1164" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="users" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="users" vertex="1">
+          <mxGeometry height="212" width="280" x="440" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="users_0" parent="users" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="PK     id : BIGSERIAL" vertex="1">
+          <mxGeometry height="26" width="280" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="users_1" parent="users" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="name : VARCHAR(100)" vertex="1">
+          <mxGeometry height="26" width="280" y="56" as="geometry" />
+        </mxCell>
+        <mxCell id="users_2" parent="users" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="UK     email : VARCHAR(255)" vertex="1">
+          <mxGeometry height="26" width="280" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="users_3" parent="users" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="password_hash : VARCHAR(255)" vertex="1">
+          <mxGeometry height="26" width="280" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="users_4" parent="users" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="language : VARCHAR(5)" vertex="1">
+          <mxGeometry height="26" width="280" y="134" as="geometry" />
+        </mxCell>
+        <mxCell id="users_5" parent="users" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="timezone : VARCHAR(50)" vertex="1">
+          <mxGeometry height="26" width="280" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="users_6" parent="users" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="created_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="26" width="280" y="186" as="geometry" />
+        </mxCell>
+        <mxCell id="categories" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="categories" vertex="1">
+          <mxGeometry height="134" width="280" x="40" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="categories_0" parent="categories" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="PK     id : BIGSERIAL" vertex="1">
+          <mxGeometry height="26" width="280" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="categories_1" parent="categories" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     user_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="56" as="geometry" />
+        </mxCell>
+        <mxCell id="categories_2" parent="categories" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="name : VARCHAR(80)" vertex="1">
+          <mxGeometry height="26" width="280" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="categories_3" parent="categories" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="color : VARCHAR(7)" vertex="1">
+          <mxGeometry height="26" width="280" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="habits" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="habits" vertex="1">
+          <mxGeometry height="212" width="280" x="-260" y="730" as="geometry" />
+        </mxCell>
+        <mxCell id="habits_0" parent="habits" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="PK     id : BIGSERIAL" vertex="1">
+          <mxGeometry height="26" width="280" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="habits_1" parent="habits" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     user_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="56" as="geometry" />
+        </mxCell>
+        <mxCell id="habits_2" parent="habits" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     category_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="habits_3" parent="habits" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="title : VARCHAR(150)" vertex="1">
+          <mxGeometry height="26" width="280" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="habits_4" parent="habits" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="frequency : VARCHAR(10)" vertex="1">
+          <mxGeometry height="26" width="280" y="134" as="geometry" />
+        </mxCell>
+        <mxCell id="habits_5" parent="habits" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="target_count : INT" vertex="1">
+          <mxGeometry height="26" width="280" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="habits_6" parent="habits" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="is_active : BOOLEAN" vertex="1">
+          <mxGeometry height="26" width="280" y="186" as="geometry" />
+        </mxCell>
+        <mxCell id="habit_logs" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="habit_logs" vertex="1">
+          <mxGeometry height="160" width="280" x="440" y="660" as="geometry" />
+        </mxCell>
+        <mxCell id="habit_logs_0" parent="habit_logs" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="PK     id : BIGSERIAL" vertex="1">
+          <mxGeometry height="26" width="280" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="habit_logs_1" parent="habit_logs" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     habit_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="56" as="geometry" />
+        </mxCell>
+        <mxCell id="habit_logs_2" parent="habit_logs" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="log_date : DATE" vertex="1">
+          <mxGeometry height="26" width="280" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="habit_logs_3" parent="habit_logs" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="completed_count : INT" vertex="1">
+          <mxGeometry height="26" width="280" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="habit_logs_4" parent="habit_logs" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="UNIQUE (habit_id, log_date)" vertex="1">
+          <mxGeometry height="26" width="280" y="134" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="tasks" vertex="1">
+          <mxGeometry height="212" width="280" x="840" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_0" parent="tasks" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="PK     id : BIGSERIAL" vertex="1">
+          <mxGeometry height="26" width="280" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_1" parent="tasks" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     user_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="56" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_2" parent="tasks" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     category_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_3" parent="tasks" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="title : VARCHAR(200)" vertex="1">
+          <mxGeometry height="26" width="280" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_4" parent="tasks" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="priority : VARCHAR(10)" vertex="1">
+          <mxGeometry height="26" width="280" y="134" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_5" parent="tasks" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="status : VARCHAR(15)" vertex="1">
+          <mxGeometry height="26" width="280" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_6" parent="tasks" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="due_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="26" width="280" y="186" as="geometry" />
+        </mxCell>
+        <mxCell id="focus_sessions" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="focus_sessions" vertex="1">
+          <mxGeometry height="186" width="280" x="1120" y="730" as="geometry" />
+        </mxCell>
+        <mxCell id="focus_sessions_0" parent="focus_sessions" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="PK     id : BIGSERIAL" vertex="1">
+          <mxGeometry height="26" width="280" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="focus_sessions_1" parent="focus_sessions" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     user_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="56" as="geometry" />
+        </mxCell>
+        <mxCell id="focus_sessions_2" parent="focus_sessions" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="FK     task_id : BIGINT" vertex="1">
+          <mxGeometry height="26" width="280" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="focus_sessions_3" parent="focus_sessions" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="started_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="26" width="280" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="focus_sessions_4" parent="focus_sessions" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="ended_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="26" width="280" y="134" as="geometry" />
+        </mxCell>
+        <mxCell id="focus_sessions_5" parent="focus_sessions" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" value="planned_minutes : INT" vertex="1">
+          <mxGeometry height="26" width="280" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" edge="1" parent="1" source="users" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="categories">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="users" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="habits">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="categories" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="habits">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="habits" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="habit_logs">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="users" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="tasks">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="categories" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="tasks">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="users" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="focus_sessions">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="tasks" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" target="focus_sessions">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="AI_coach_database" name="AI coach database">
+    <mxGraphModel grid="1" gridSize="10">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="coach_profiles" value="coach_profiles" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="440" y="40" width="280" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="coach_profiles_0" value="PK     user_id : BIGINT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="coach_profiles">
+          <mxGeometry y="30" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="coach_profiles_1" value="tone : VARCHAR(20)" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="coach_profiles">
+          <mxGeometry y="56" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="coach_profiles_2" value="language : VARCHAR(5)" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="coach_profiles">
+          <mxGeometry y="82" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="coach_profiles_3" value="main_goal : TEXT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="coach_profiles">
+          <mxGeometry y="108" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="coach_profiles_4" value="created_at : TIMESTAMPTZ" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="coach_profiles">
+          <mxGeometry y="134" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="conversations" value="conversations" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="40" y="300" width="280" height="134" as="geometry" />
+        </mxCell>
+        <mxCell id="conversations_0" value="PK     id : BIGSERIAL" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="conversations">
+          <mxGeometry y="30" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="conversations_1" value="FK     user_id : BIGINT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="conversations">
+          <mxGeometry y="56" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="conversations_2" value="title : VARCHAR(150)" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="conversations">
+          <mxGeometry y="82" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="conversations_3" value="created_at : TIMESTAMPTZ" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="conversations">
+          <mxGeometry y="108" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="messages" value="messages" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="40" y="520" width="280" height="186" as="geometry" />
+        </mxCell>
+        <mxCell id="messages_0" value="PK     id : BIGSERIAL" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="messages">
+          <mxGeometry y="30" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="messages_1" value="FK     conversation_id : BIGINT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="messages">
+          <mxGeometry y="56" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="messages_2" value="role : VARCHAR(10)" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="messages">
+          <mxGeometry y="82" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="messages_3" value="content : TEXT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="messages">
+          <mxGeometry y="108" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="messages_4" value="tokens_used : INT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="messages">
+          <mxGeometry y="134" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="messages_5" value="created_at : TIMESTAMPTZ" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="messages">
+          <mxGeometry y="160" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="memories" value="memories" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="440" y="300" width="280" height="134" as="geometry" />
+        </mxCell>
+        <mxCell id="memories_0" value="PK     id : BIGSERIAL" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="memories">
+          <mxGeometry y="30" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="memories_1" value="FK     user_id : BIGINT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="memories">
+          <mxGeometry y="56" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="memories_2" value="fact : TEXT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="memories">
+          <mxGeometry y="82" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="memories_3" value="created_at : TIMESTAMPTZ" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="memories">
+          <mxGeometry y="108" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="recommendations" value="recommendations" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="840" y="520" width="280" height="186" as="geometry" />
+        </mxCell>
+        <mxCell id="recommendations_0" value="PK     id : BIGSERIAL" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="recommendations">
+          <mxGeometry y="30" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="recommendations_1" value="FK     user_id : BIGINT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="recommendations">
+          <mxGeometry y="56" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="recommendations_2" value="FK     message_id : BIGINT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="recommendations">
+          <mxGeometry y="82" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="recommendations_3" value="suggestion : TEXT" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="recommendations">
+          <mxGeometry y="108" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="recommendations_4" value="status : VARCHAR(10)" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="recommendations">
+          <mxGeometry y="134" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="recommendations_5" value="created_at : TIMESTAMPTZ" style="text;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;" vertex="1" parent="recommendations">
+          <mxGeometry y="160" width="280" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" edge="1" parent="1" source="coach_profiles" target="conversations">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" edge="1" parent="1" source="conversations" target="messages">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" edge="1" parent="1" source="coach_profiles" target="memories">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" edge="1" parent="1" source="coach_profiles" target="recommendations">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;" edge="1" parent="1" source="messages" target="recommendations">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

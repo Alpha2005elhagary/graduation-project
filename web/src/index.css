@@ -1,0 +1,848 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #F6F8FB;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EEF2F6;
+  --surface-card: #FFFFFF;
+  --surface-nested: rgba(248, 250, 252, 0.88);
+  --text-primary: #1E293B;
+  --text-secondary: #475569;
+  --border-subtle: #E2E8F0;
+  --border-card: rgba(226, 232, 240, 0.85);
+  --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.035);
+  --shadow-elevated: 0 16px 42px rgba(15, 23, 42, 0.14);
+  --focus-ring: rgba(20, 184, 166, 0.65);
+  --accent-navy: #1E293B;
+  --accent-teal: #14B8A6;
+  --accent-blue: #3B82F6;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(148, 163, 184, 0.42);
+  --scrollbar-thumb-hover: rgba(20, 184, 166, 0.65);
+}
+
+.dark {
+  --bg-canvas: #0F172A;
+  --bg-surface: #182235;
+  --bg-subtle: #111A2B;
+  --surface-card: #182235;
+  --surface-nested: rgba(17, 26, 43, 0.68);
+  --text-primary: #EDF2F7;
+  --text-secondary: #A3B3C6;
+  --border-subtle: #2A374C;
+  --border-card: #2A374C;
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.24);
+  --shadow-elevated: 0 18px 46px rgba(0, 0, 0, 0.45);
+  --focus-ring: rgba(45, 212, 191, 0.72);
+  --accent-navy: #EDF2F7;
+  --accent-teal: #14B8A6;
+  --accent-blue: #3B82F6;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(100, 116, 139, 0.45);
+  --scrollbar-thumb-hover: rgba(45, 212, 191, 0.65);
+}
+
+html.bedtime-warm {
+  --bg-canvas: #FAF4E8;
+  --bg-surface: #FFFDF8;
+  --bg-subtle: #F3EAD9;
+  --surface-card: #FFFDF8;
+  --surface-nested: rgba(243, 234, 217, 0.55);
+  --border-subtle: #E6DBC4;
+  --border-card: rgba(230, 219, 196, 0.9);
+  --scrollbar-thumb: rgba(180, 140, 90, 0.36);
+  --scrollbar-thumb-hover: rgba(180, 130, 60, 0.58);
+}
+
+html.dark.bedtime-warm {
+  --bg-canvas: #141210;
+  --bg-surface: #1F1B17;
+  --bg-subtle: #110F0D;
+  --surface-card: #1F1B17;
+  --surface-nested: rgba(17, 15, 13, 0.65);
+  --border-subtle: #3A3229;
+  --border-card: #3A3229;
+  --scrollbar-thumb: rgba(168, 142, 110, 0.4);
+  --scrollbar-thumb-hover: rgba(245, 158, 11, 0.55);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  html {
+    font-family: 'Cairo', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 250ms cubic-bezier(0.22, 1, 0.36, 1), color 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="switch"]:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  svg.lucide {
+    stroke-width: 1.85;
+  }
+
+  input[type="password"]::-ms-reveal,
+  input[type="password"]::-ms-clear {
+    display: none;
+  }
+}
+
+.ma3ak-surface {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--shadow-card);
+}
+
+.font-mono-num {
+  font-family: 'IBM Plex Mono', 'Cairo', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes floatSoft {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+.animate-float-soft {
+  animation: floatSoft 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-soft {
+    animation: none;
+  }
+}
+
+@keyframes ma3akFadeSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ma3akScreenReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ma3akGentleGlow {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.06);
+  }
+}
+
+.ma3ak-enter {
+  animation: ma3akFadeSlideIn 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ma3ak-enter-delay-1 {
+  animation: ma3akFadeSlideIn 650ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+
+.ma3ak-enter-delay-2 {
+  animation: ma3akFadeSlideIn 650ms cubic-bezier(0.16, 1, 0.3, 1) 210ms both;
+}
+
+.ma3ak-screen-enter {
+  animation: ma3akScreenReveal 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ma3ak-gentle-glow {
+  animation: ma3akGentleGlow 6s ease-in-out infinite;
+}
+
+/* Logo intro: two people orbit around each other as two separate icons, the
+   orbit tightens after every full turn, and they finally collide into the
+   single MA3AK mark. */
+.ma3ak-logo-intro {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Holds only the mark; the orbiting icons overflow the box on purpose so the
+     layout does not jump when the intro ends. */
+  width: 8rem;
+  height: 8rem;
+}
+
+.ma3ak-orbit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ma3ak-orbit-navy {
+  transform: rotate(180deg);
+}
+
+.ma3ak-orbit-spin {
+  position: absolute;
+  inset: 0;
+  animation: ma3akOrbitSpin 520ms linear infinite;
+}
+
+/* One centred point that carries the badge; the radius shrinks every cycle */
+.ma3ak-orbit-arm {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  animation: ma3akOrbitArm 3640ms linear both;
+}
+
+.ma3ak-orbit-upright {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+.ma3ak-orbit-teal .ma3ak-orbit-upright {
+  animation: ma3akOrbitCounterTeal 520ms linear infinite;
+}
+
+.ma3ak-orbit-navy .ma3ak-orbit-upright {
+  animation: ma3akOrbitCounterNavy 520ms linear infinite;
+}
+
+.ma3ak-orbit-badge {
+  position: absolute;
+  top: -28px;
+  left: -28px;
+  width: 56px;
+  height: 56px;
+  padding: 9px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: ma3akOrbitBadge 3640ms linear both;
+}
+
+.ma3ak-orbit-badge-teal {
+  color: #14b8a6;
+  box-shadow: 0 0 0 7px rgba(20, 184, 166, 0.12), 0 10px 24px rgba(20, 184, 166, 0.3);
+}
+
+.ma3ak-orbit-badge-navy {
+  color: #1e293b;
+  box-shadow: 0 0 0 7px rgba(30, 41, 59, 0.09), 0 10px 24px rgba(30, 41, 59, 0.26);
+}
+
+/* Dark mode: white discs would flash against the night canvas, so the badges
+   move to the dark surface and the figures brighten to stay legible. The
+   collision glow gets stronger to read on the darker background. */
+.dark .ma3ak-orbit-badge {
+  background: #1a2438;
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+.dark .ma3ak-orbit-badge-teal {
+  color: #2dd4bf;
+  box-shadow: 0 0 0 7px rgba(45, 212, 191, 0.1), 0 10px 24px rgba(0, 0, 0, 0.55),
+    0 0 26px rgba(20, 184, 166, 0.4);
+}
+
+.dark .ma3ak-orbit-badge-navy {
+  color: #cbd5e1;
+  box-shadow: 0 0 0 7px rgba(203, 213, 225, 0.07), 0 10px 24px rgba(0, 0, 0, 0.55),
+    0 0 26px rgba(59, 130, 246, 0.22);
+}
+
+/* Night warm tint: match the warm dark canvas instead of a blue surface */
+html.dark.bedtime-warm .ma3ak-orbit-badge {
+  background: #241f1a;
+  border-color: rgba(168, 142, 110, 0.3);
+}
+
+.dark .ma3ak-intro-flash {
+  background: radial-gradient(
+    circle,
+    rgba(45, 212, 191, 0.72) 0%,
+    rgba(45, 212, 191, 0) 68%
+  );
+}
+
+.dark .ma3ak-intro-ring {
+  border-color: rgba(45, 212, 191, 0.6);
+  box-shadow: 0 0 24px rgba(20, 184, 166, 0.28);
+}
+
+/* The mark keeps a light card (the artwork sits on white), but it is softened
+   and given a teal halo so it does not look like a stray bright rectangle. */
+.dark .ma3ak-logo-intro-final > div {
+  background: #f4f8fc;
+  border-color: rgba(148, 163, 184, 0.35);
+  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.16), 0 18px 44px rgba(0, 0, 0, 0.5),
+    0 0 46px rgba(20, 184, 166, 0.16);
+}
+
+@keyframes ma3akOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Seven turns; the distance closes a little after each one */
+@keyframes ma3akOrbitArm {
+  0% {
+    transform: translateX(126px);
+  }
+  14.28% {
+    transform: translateX(108px);
+  }
+  28.57% {
+    transform: translateX(89px);
+  }
+  42.85% {
+    transform: translateX(70px);
+  }
+  57.14% {
+    transform: translateX(52px);
+  }
+  71.42% {
+    transform: translateX(34px);
+  }
+  85.71% {
+    transform: translateX(18px);
+  }
+  100% {
+    transform: translateX(0px);
+  }
+}
+
+@keyframes ma3akOrbitCounterTeal {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes ma3akOrbitCounterNavy {
+  from {
+    transform: rotate(-180deg);
+  }
+  to {
+    transform: rotate(-540deg);
+  }
+}
+
+@keyframes ma3akOrbitBadge {
+  0% {
+    opacity: 0;
+    transform: scale(0.62);
+  }
+  9% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  90% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  95% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+/* The two icons are wrapped by the single official mark */
+.ma3ak-logo-intro-final {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: ma3akLogoSingle 1100ms cubic-bezier(0.16, 1, 0.3, 1) 3480ms both;
+}
+
+@keyframes ma3akLogoSingle {
+  0% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  74% {
+    transform: scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* The bright moment of contact */
+.ma3ak-intro-flash {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 6rem;
+  height: 6rem;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(20, 184, 166, 0.6) 0%,
+    rgba(20, 184, 166, 0) 68%
+  );
+  opacity: 0;
+  pointer-events: none;
+  animation: ma3akIntroFlash 1000ms ease-out 3400ms both;
+}
+
+@keyframes ma3akIntroFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+@keyframes ma3akEmbraceRing {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+.ma3ak-intro-ring {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 7rem;
+  height: 7rem;
+  border-radius: 9999px;
+  border: 2px solid rgba(20, 184, 166, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  animation: ma3akEmbraceRing 1500ms cubic-bezier(0.16, 1, 0.3, 1) 3420ms both;
+}
+
+/* A single soft light sweep once the mark has settled */
+.ma3ak-intro-shine {
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ma3ak-intro-shine::after {
+  content: "";
+  position: absolute;
+  top: -60%;
+  left: -130%;
+  width: 55%;
+  height: 220%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.85) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: rotate(16deg);
+  animation: ma3akIntroShine 1000ms ease-in-out 4300ms both;
+}
+
+@keyframes ma3akIntroShine {
+  0% {
+    left: -130%;
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    left: 130%;
+    opacity: 0;
+  }
+}
+
+/* Staged welcome reveal: only the logo intro is on screen at first, then the
+   title, the subtitle, the start button and finally the page chrome. */
+.ma3ak-welcome-reveal {
+  animation: ma3akWelcomeReveal 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ma3ak-welcome-reveal-1 {
+  animation-delay: 4000ms;
+}
+
+.ma3ak-welcome-reveal-2 {
+  animation-delay: 4700ms;
+}
+
+.ma3ak-welcome-reveal-3 {
+  animation-delay: 5800ms;
+}
+
+.ma3ak-welcome-reveal-4 {
+  animation-delay: 6900ms;
+}
+
+.ma3ak-welcome-reveal-5 {
+  animation-delay: 7600ms;
+}
+
+@keyframes ma3akWelcomeReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 430px) {
+  .ma3ak-logo-intro {
+    transform: scale(0.74);
+    margin: -1.6rem 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ma3ak-enter,
+  .ma3ak-enter-delay-1,
+  .ma3ak-enter-delay-2,
+  .ma3ak-screen-enter,
+  .ma3ak-gentle-glow,
+  .ma3ak-orbit,
+  .ma3ak-orbit-spin,
+  .ma3ak-orbit-arm,
+  .ma3ak-orbit-upright,
+  .ma3ak-logo-intro-final,
+  .ma3ak-intro-ring,
+  .ma3ak-intro-flash,
+  .ma3ak-intro-shine::after {
+    animation: none;
+  }
+
+  .ma3ak-intro-ring,
+  .ma3ak-intro-flash {
+    opacity: 0;
+  }
+
+  .ma3ak-orbit {
+    display: none;
+  }
+
+  .ma3ak-logo-intro {
+    width: auto;
+    height: auto;
+  }
+}
+
+@keyframes trophyFloat {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.03);
+  }
+}
+
+@keyframes trophyHaloPulse {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.85;
+  }
+}
+
+@keyframes trophyShineSweep {
+  0% {
+    transform: translateX(-140%) rotate(24deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.55;
+  }
+  65% {
+    transform: translateX(180%) rotate(24deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(180%) rotate(24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes trophyUnlockPop {
+  0% {
+    transform: scale(0.84) rotate(-6deg);
+  }
+  55% {
+    transform: scale(1.14) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.animate-trophy-float {
+  animation: trophyFloat 3.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-trophy-halo {
+  animation: trophyHaloPulse 3s ease-in-out infinite;
+}
+
+.animate-trophy-shine {
+  animation: trophyShineSweep 4.2s ease-in-out infinite;
+}
+
+.animate-trophy-pop {
+  animation: trophyUnlockPop 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-trophy-float,
+  .animate-trophy-halo,
+  .animate-trophy-shine,
+  .animate-trophy-pop {
+    animation: none;
+  }
+}
+
+/* Smooth full-page cross-fade animation across all surfaces when toggling light/dark theme */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow, opacity !important;
+  transition-duration: 420ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@keyframes ma3akThemeCrossFade {
+  0% {
+    opacity: 0.78;
+    backdrop-filter: blur(2.5px);
+  }
+  35% {
+    opacity: 0.42;
+    backdrop-filter: blur(1px);
+  }
+  100% {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+  }
+}
+
+.ma3ak-theme-crossfade {
+  animation: ma3akThemeCrossFade 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity, backdrop-filter;
+}
+
+.ma3ak-theme-crossfade-light {
+  background-color: #F6F8FB;
+  background-image: radial-gradient(
+    circle at 50% 35%,
+    rgba(20, 184, 166, 0.14),
+    rgba(246, 248, 251, 0.96) 72%
+  );
+}
+
+.ma3ak-theme-crossfade-dark {
+  background-color: #0F172A;
+  background-image: radial-gradient(
+    circle at 50% 35%,
+    rgba(20, 184, 166, 0.16),
+    rgba(15, 23, 42, 0.96) 72%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
+    transition-duration: 0ms !important;
+  }
+
+  .ma3ak-theme-crossfade {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* Custom Apple Health style range input */
+input[type="range"].ma3ak-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--border-subtle);
+  outline: none;
+}
+
+input[type="range"].ma3ak-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 2.5px solid #14B8A6;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].ma3ak-range::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type="range"].ma3ak-range-blue::-webkit-slider-thumb {
+  border-color: #3B82F6;
+}
+
+/* Hide native number spinners for clean numeric fields */
+input[type="number"].ma3ak-no-spin::-webkit-outer-spin-button,
+input[type="number"].ma3ak-no-spin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"].ma3ak-no-spin {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Refined, calm custom scrollbars across viewport, Habits, AI Coach, and modals */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  transition: background-color 180ms ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+.ma3ak-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-gutter: stable;
+}
+
+.ma3ak-scrollbar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.ma3ak-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 4px;
+}
+
+.ma3ak-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.ma3ak-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  border: 1px solid transparent;
+  background-clip: content-box;
+}

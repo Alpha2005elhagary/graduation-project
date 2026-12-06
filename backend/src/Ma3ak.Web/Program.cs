@@ -69,7 +69,18 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new OpenApiInfo { Title = "Ma3ak API", Version = "v1" });
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Ma3ak API",
+        Version = "v1",
+        Description =
+            "واجهة معك الخلفية (.NET 10 / Clean Architecture).\n\n" +
+            "طريقة الاختبار:\n" +
+            "1) نفّذ POST /api/auth/login (أو /api/auth/register أولاً).\n" +
+            "2) انسخ accessToken من الاستجابة.\n" +
+            "3) اضغط زر Authorize بالأعلى والصق التوكن فقط (بدون كلمة Bearer).\n" +
+            "4) جرّب أي endpoint محمي مثل /api/state أو /api/me.",
+    });
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",

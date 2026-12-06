@@ -5,7 +5,7 @@ namespace Ma3ak.Domain.Entities;
 /// <summary>سجل تركيز مجمّع باليوم (PK = user_id + session_date).</summary>
 public sealed class FocusDay
 {
-    private FocusDay()
+    public FocusDay()
     {
     }
 
@@ -16,11 +16,11 @@ public sealed class FocusDay
         UpdatedAt = now;
     }
 
-    public Guid UserId { get; private set; }
-    public DateOnly SessionDate { get; private set; }
-    public int Minutes { get; private set; }
-    public int Sessions { get; private set; }
-    public DateTimeOffset UpdatedAt { get; private set; }
+    public Guid UserId { get; set; }
+    public DateOnly SessionDate { get; set; }
+    public int Minutes { get; set; }
+    public int Sessions { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 
     public static FocusDay Create(Guid userId, DateOnly date, DateTimeOffset now) => new(userId, date, now);
 

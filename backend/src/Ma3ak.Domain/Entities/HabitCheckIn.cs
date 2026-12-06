@@ -6,7 +6,7 @@ namespace Ma3ak.Domain.Entities;
 /// <summary>تسجيل يومي/لحظي للعادة — يمكن أكثر من تسجيل في نفس اليوم.</summary>
 public sealed class HabitCheckIn
 {
-    private HabitCheckIn()
+    public HabitCheckIn()
     {
     }
 
@@ -26,17 +26,17 @@ public sealed class HabitCheckIn
         CreatedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid HabitId { get; private set; }
-    public Guid UserId { get; private set; }
-    public CheckInOutcome Outcome { get; private set; }
-    public int Mood { get; private set; }
-    public int Craving { get; private set; }
-    public string? Note { get; private set; }
-    public TimeOnly? LoggedTime { get; private set; }
-    public DateOnly CheckInDate { get; private set; }
-    public int? LoggedHour { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; }
+    public Guid Id { get; set; }
+    public Guid HabitId { get; set; }
+    public Guid UserId { get; set; }
+    public CheckInOutcome Outcome { get; set; }
+    public int Mood { get; set; }
+    public int Craving { get; set; }
+    public string? Note { get; set; }
+    public TimeOnly? LoggedTime { get; set; }
+    public DateOnly CheckInDate { get; set; }
+    public int? LoggedHour { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 
     internal static HabitCheckIn Create(Guid habitId, Guid userId, CheckInOutcome outcome,
         int mood, int craving, string? note, DateOnly date, TimeOnly? loggedTime, DateTimeOffset now)

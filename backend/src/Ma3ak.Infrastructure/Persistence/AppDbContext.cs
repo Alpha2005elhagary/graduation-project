@@ -136,7 +136,6 @@ public sealed class AppDbContext : DbContext
         {
             e.ToTable("tasks");
             e.HasKey(x => x.Id);
-            e.Ignore(t => t.SubTasks);
             e.Property(x => x.Category).HasConversion(
                 v => v.ToString().ToLowerInvariant(),
                 v => Enum.Parse<TaskCategory>(v, true));
@@ -149,6 +148,12 @@ public sealed class AppDbContext : DbContext
             e.HasKey(x => x.Id);
             e.HasOne<TaskItem>().WithMany().HasForeignKey(x => x.TaskId);
         });
+
+        modelBuilder.Entity<TaskItem>()
+            .HasMany(t => t.SubTasks)
+            .WithOne()
+            .HasForeignKey(s => s.TaskId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         // ---- FocusDay ----
         modelBuilder.Entity<FocusDay>(e =>

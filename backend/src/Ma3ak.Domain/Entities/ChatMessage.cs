@@ -4,7 +4,7 @@ namespace Ma3ak.Domain.Entities;
 
 public sealed class ChatMessage
 {
-    private ChatMessage()
+    public ChatMessage()
     {
     }
 
@@ -17,11 +17,11 @@ public sealed class ChatMessage
         CreatedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid UserId { get; private set; }
-    public ChatRole Role { get; private set; }
-    public string Content { get; private set; } = string.Empty;
-    public DateTimeOffset CreatedAt { get; private set; }
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public ChatRole Role { get; set; }
+    public string Content { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
 
     public static ChatMessage Create(Guid userId, ChatRole role, string content, DateTimeOffset now) =>
         new(userId, role, content, now);

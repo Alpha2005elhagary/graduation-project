@@ -9,7 +9,7 @@ public sealed class Habit
 {
     private readonly List<HabitCheckIn> _checkIns = [];
 
-    private Habit()
+    public Habit()
     {
     }
 
@@ -31,22 +31,22 @@ public sealed class Habit
         UpdatedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid UserId { get; private set; }
-    public string NameAr { get; private set; } = string.Empty;
-    public string NameEn { get; private set; } = string.Empty;
-    public HabitType Type { get; private set; }
-    public HabitCategory Category { get; private set; }
-    public int StreakDays { get; private set; }
-    public int GoalDays { get; private set; }
-    public string UnitAr { get; private set; } = "أيام";
-    public string UnitEn { get; private set; } = "days";
-    public string? MotivationWhy { get; private set; }
-    public bool Archived { get; private set; }
-    public DateTimeOffset? ArchivedAt { get; private set; }
-    public int SortOrder { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; }
-    public DateTimeOffset UpdatedAt { get; private set; }
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public string NameAr { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
+    public HabitType Type { get; set; }
+    public HabitCategory Category { get; set; }
+    public int StreakDays { get; set; }
+    public int GoalDays { get; set; }
+    public string UnitAr { get; set; } = "أيام";
+    public string UnitEn { get; set; } = "days";
+    public string? MotivationWhy { get; set; }
+    public bool Archived { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public int SortOrder { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 
     public IReadOnlyCollection<HabitCheckIn> CheckIns => _checkIns.AsReadOnly();
 

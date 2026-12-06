@@ -5,7 +5,7 @@ namespace Ma3ak.Domain.Entities;
 
 public sealed class HabitProof
 {
-    private HabitProof()
+    public HabitProof()
     {
     }
 
@@ -14,21 +14,19 @@ public sealed class HabitProof
         Id = Guid.NewGuid();
         HabitId = habitId;
         UserId = userId;
-        CreatedAt = now;
         UpdatedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid HabitId { get; private set; }
-    public Guid UserId { get; private set; }
-    public ProofStatus Status { get; private set; } = ProofStatus.Pending;
-    public string? ImagePath { get; private set; }
-    public decimal? AiConfidence { get; private set; }
-    public string? AiFeedback { get; private set; }
-    public string? DetectedItemsJson { get; private set; }
-    public DateTimeOffset? VerifiedAt { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; }
-    public DateTimeOffset UpdatedAt { get; private set; }
+    public Guid Id { get; set; }
+    public Guid HabitId { get; set; }
+    public Guid UserId { get; set; }
+    public ProofStatus Status { get; set; } = ProofStatus.Pending;
+    public string? ImagePath { get; set; }
+    public decimal? AiConfidence { get; set; }
+    public string? AiFeedback { get; set; }
+    public string? DetectedItemsJson { get; set; }
+    public DateTimeOffset? VerifiedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 
     public static HabitProof Create(Guid habitId, Guid userId, DateTimeOffset now) => new(habitId, userId, now);
 

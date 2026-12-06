@@ -29,10 +29,6 @@ namespace Ma3ak.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean")
                         .HasColumnName("enabled");
@@ -353,10 +349,6 @@ namespace Ma3ak.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("ai_feedback");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
                     b.Property<string>("DetectedItemsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("detected_items");
@@ -400,10 +392,6 @@ namespace Ma3ak.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
 
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean")
@@ -452,10 +440,6 @@ namespace Ma3ak.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
 
                     b.Property<string>("HeadlineAr")
                         .IsRequired()
@@ -583,10 +567,6 @@ namespace Ma3ak.Infrastructure.Migrations
                     b.Property<bool>("BrowserPushEnabled")
                         .HasColumnType("boolean")
                         .HasColumnName("browser_push_enabled");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
 
                     b.Property<bool>("GlobalEnabled")
                         .HasColumnType("boolean")
@@ -851,7 +831,7 @@ namespace Ma3ak.Infrastructure.Migrations
             modelBuilder.Entity("Ma3ak.Domain.Entities.TaskSubTask", b =>
                 {
                     b.HasOne("Ma3ak.Domain.Entities.TaskItem", null)
-                        .WithMany()
+                        .WithMany("SubTasks")
                         .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -860,6 +840,11 @@ namespace Ma3ak.Infrastructure.Migrations
             modelBuilder.Entity("Ma3ak.Domain.Entities.Habit", b =>
                 {
                     b.Navigation("CheckIns");
+                });
+
+            modelBuilder.Entity("Ma3ak.Domain.Entities.TaskItem", b =>
+                {
+                    b.Navigation("SubTasks");
                 });
 #pragma warning restore 612, 618
         }

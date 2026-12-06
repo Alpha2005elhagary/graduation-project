@@ -4,20 +4,20 @@ namespace Ma3ak.Domain.Entities;
 
 public sealed class Challenge
 {
-    private Challenge()
+    public Challenge()
     {
     }
 
-    public string Id { get; private set; } = string.Empty;
-    public string TitleAr { get; private set; } = string.Empty;
-    public string TitleEn { get; private set; } = string.Empty;
-    public string DescriptionAr { get; private set; } = string.Empty;
-    public string DescriptionEn { get; private set; } = string.Empty;
-    public HabitType Type { get; private set; }
-    public string? LinkedHabitKey { get; private set; }
-    public int IndividualGoalDays { get; private set; }
-    public int SharedGoalDays { get; private set; }
-    public int CommunityBaseDays { get; private set; }
-    public bool IsActive { get; private set; } = true;
-    public DateTimeOffset CreatedAt { get; private set; }
+    public string Id { get; set; } = string.Empty;
+    public string TitleAr { get; set; } = string.Empty;
+    public string TitleEn { get; set; } = string.Empty;
+    public string DescriptionAr { get; set; } = string.Empty;
+    public string DescriptionEn { get; set; } = string.Empty;
+    public HabitType Type { get; set; }
+    public string? LinkedHabitKey { get; set; }
+    public int IndividualGoalDays { get; set; }
+    public int SharedGoalDays { get; set; }
+    public int CommunityBaseDays { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTimeOffset CreatedAt { get; set; }
 }

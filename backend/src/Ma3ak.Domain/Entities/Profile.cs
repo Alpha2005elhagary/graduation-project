@@ -5,7 +5,7 @@ namespace Ma3ak.Domain.Entities;
 /// <summary>حساب المستخدم العام — المفتاح هو نفس auth.users.id.</summary>
 public sealed class Profile
 {
-    private Profile()
+    public Profile()
     {
     }
 
@@ -21,17 +21,17 @@ public sealed class Profile
         UpdatedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public string? Email { get; private set; }
-    public string FirstName { get; private set; } = string.Empty;
-    public string LastName { get; private set; } = string.Empty;
-    public string? AvatarUrl { get; private set; }
-    public string ProfileText { get; private set; } = string.Empty;
-    public Language Language { get; private set; } = Language.Ar;
-    public ThemeMode Theme { get; private set; } = ThemeMode.Light;
-    public bool GuideSeen { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; }
-    public DateTimeOffset UpdatedAt { get; private set; }
+    public Guid Id { get; set; }
+    public string? Email { get; set; }
+    public string FirstName { get; set; } = string.Empty;
+    public string LastName { get; set; } = string.Empty;
+    public string? AvatarUrl { get; set; }
+    public string ProfileText { get; set; } = string.Empty;
+    public Language Language { get; set; } = Language.Ar;
+    public ThemeMode Theme { get; set; } = ThemeMode.Light;
+    public bool GuideSeen { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 
     public string FullName => string.Join(' ', new[] { FirstName, LastName }
         .Where(part => !string.IsNullOrWhiteSpace(part)));

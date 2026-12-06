@@ -22,7 +22,6 @@ namespace Ma3ak.Infrastructure.Migrations
                     mute_non_emergency = table.Column<bool>(type: "boolean", nullable: false),
                     warm_tint_enabled = table.Column<bool>(type: "boolean", nullable: false),
                     manual_override = table.Column<string>(type: "text", nullable: false),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
@@ -103,7 +102,6 @@ namespace Ma3ak.Infrastructure.Migrations
                     headline_en = table.Column<string>(type: "text", nullable: false),
                     recommendation_ar = table.Column<string>(type: "text", nullable: false),
                     recommendation_en = table.Column<string>(type: "text", nullable: false),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
@@ -134,7 +132,6 @@ namespace Ma3ak.Infrastructure.Migrations
                     global_enabled = table.Column<bool>(type: "boolean", nullable: false),
                     browser_push_enabled = table.Column<bool>(type: "boolean", nullable: false),
                     sound_enabled = table.Column<bool>(type: "boolean", nullable: false),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
@@ -273,7 +270,6 @@ namespace Ma3ak.Infrastructure.Migrations
                     ai_feedback = table.Column<string>(type: "text", nullable: true),
                     detected_items = table.Column<string>(type: "jsonb", nullable: true),
                     verified_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
@@ -299,7 +295,6 @@ namespace Ma3ak.Infrastructure.Migrations
                     reminder_time = table.Column<TimeOnly>(type: "time without time zone", nullable: false),
                     smart_adaptive = table.Column<bool>(type: "boolean", nullable: false),
                     snoozed_until = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>

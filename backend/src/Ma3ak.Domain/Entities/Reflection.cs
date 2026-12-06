@@ -5,7 +5,7 @@ namespace Ma3ak.Domain.Entities;
 /// <summary>التأمل اليومي قبل النوم.</summary>
 public sealed class Reflection
 {
-    private Reflection()
+    public Reflection()
     {
     }
 
@@ -21,13 +21,13 @@ public sealed class Reflection
         LoggedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid UserId { get; private set; }
-    public DateOnly CheckInDate { get; private set; }
-    public string Content { get; private set; } = string.Empty;
-    public int BedtimeMood { get; private set; }
-    public short? SentimentScore { get; private set; }
-    public DateTimeOffset LoggedAt { get; private set; }
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public DateOnly CheckInDate { get; set; }
+    public string Content { get; set; } = string.Empty;
+    public int BedtimeMood { get; set; }
+    public short? SentimentScore { get; set; }
+    public DateTimeOffset LoggedAt { get; set; }
 
     public static Reflection Create(Guid userId, string content, int bedtimeMood, DateOnly date,
         DateTimeOffset now, short? sentimentScore = null)

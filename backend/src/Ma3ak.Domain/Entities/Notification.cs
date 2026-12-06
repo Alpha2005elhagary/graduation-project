@@ -4,7 +4,7 @@ namespace Ma3ak.Domain.Entities;
 
 public sealed class Notification
 {
-    private Notification()
+    public Notification()
     {
     }
 
@@ -16,22 +16,22 @@ public sealed class Notification
         TriggeredAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid UserId { get; private set; }
-    public Guid? HabitId { get; private set; }
-    public string HabitNameAr { get; private set; } = string.Empty;
-    public string HabitNameEn { get; private set; } = string.Empty;
-    public HabitType HabitType { get; private set; } = HabitType.Build;
-    public PeakPeriod PeakPeriod { get; private set; } = PeakPeriod.Evening;
-    public string ScheduledTime { get; private set; } = "20:00";
-    public string TitleAr { get; private set; } = string.Empty;
-    public string TitleEn { get; private set; } = string.Empty;
-    public string BodyAr { get; private set; } = string.Empty;
-    public string BodyEn { get; private set; } = string.Empty;
-    public DateTimeOffset TriggeredAt { get; private set; }
-    public bool IsRead { get; private set; }
-    public bool IsUrgent { get; private set; }
-    public bool MutedInBedtime { get; private set; }
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public Guid? HabitId { get; set; }
+    public string HabitNameAr { get; set; } = string.Empty;
+    public string HabitNameEn { get; set; } = string.Empty;
+    public HabitType HabitType { get; set; } = HabitType.Build;
+    public PeakPeriod PeakPeriod { get; set; } = PeakPeriod.Evening;
+    public string ScheduledTime { get; set; } = "20:00";
+    public string TitleAr { get; set; } = string.Empty;
+    public string TitleEn { get; set; } = string.Empty;
+    public string BodyAr { get; set; } = string.Empty;
+    public string BodyEn { get; set; } = string.Empty;
+    public DateTimeOffset TriggeredAt { get; set; }
+    public bool IsRead { get; set; }
+    public bool IsUrgent { get; set; }
+    public bool MutedInBedtime { get; set; }
 
     public static Notification Create(Guid userId, Guid? habitId, DateTimeOffset now) => new(userId, habitId, now);
 

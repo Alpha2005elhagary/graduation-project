@@ -4,7 +4,7 @@ namespace Ma3ak.Domain.Entities;
 
 public sealed class TaskSubTask
 {
-    private TaskSubTask()
+    public TaskSubTask()
     {
     }
 
@@ -16,11 +16,11 @@ public sealed class TaskSubTask
         SortOrder = sortOrder;
     }
 
-    public Guid Id { get; private set; }
-    public Guid TaskId { get; private set; }
-    public string Title { get; private set; } = string.Empty;
-    public bool Completed { get; private set; }
-    public int SortOrder { get; private set; }
+    public Guid Id { get; set; }
+    public Guid TaskId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public bool Completed { get; set; }
+    public int SortOrder { get; set; }
 
     internal static TaskSubTask Create(Guid taskId, string title, int sortOrder)
     {

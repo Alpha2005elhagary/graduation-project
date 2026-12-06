@@ -4,7 +4,7 @@ namespace Ma3ak.Domain.Entities;
 
 public sealed class HabitReminder
 {
-    private HabitReminder()
+    public HabitReminder()
     {
     }
 
@@ -13,20 +13,18 @@ public sealed class HabitReminder
         Id = Guid.NewGuid();
         HabitId = habitId;
         UserId = userId;
-        CreatedAt = now;
         UpdatedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid HabitId { get; private set; }
-    public Guid UserId { get; private set; }
-    public bool Enabled { get; private set; } = true;
-    public PeakPeriod PeakPeriod { get; private set; } = PeakPeriod.Evening;
-    public TimeOnly ReminderTime { get; private set; } = new(20, 0);
-    public bool SmartAdaptive { get; private set; }
-    public DateTimeOffset? SnoozedUntil { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; }
-    public DateTimeOffset UpdatedAt { get; private set; }
+    public Guid Id { get; set; }
+    public Guid HabitId { get; set; }
+    public Guid UserId { get; set; }
+    public bool Enabled { get; set; } = true;
+    public PeakPeriod PeakPeriod { get; set; } = PeakPeriod.Evening;
+    public TimeOnly ReminderTime { get; set; } = new(20, 0);
+    public bool SmartAdaptive { get; set; }
+    public DateTimeOffset? SnoozedUntil { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 
     public static HabitReminder Create(Guid habitId, Guid userId, DateTimeOffset now) => new(habitId, userId, now);
 

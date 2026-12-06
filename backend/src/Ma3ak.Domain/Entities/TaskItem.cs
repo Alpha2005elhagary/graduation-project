@@ -8,7 +8,7 @@ public sealed class TaskItem
 {
     private readonly List<TaskSubTask> _subTasks = [];
 
-    private TaskItem()
+    public TaskItem()
     {
     }
 
@@ -27,17 +27,17 @@ public sealed class TaskItem
         UpdatedAt = now;
     }
 
-    public Guid Id { get; private set; }
-    public Guid UserId { get; private set; }
-    public string TitleAr { get; private set; } = string.Empty;
-    public string TitleEn { get; private set; } = string.Empty;
-    public int DurationMinutes { get; private set; }
-    public TimeOnly? ScheduledTime { get; private set; }
-    public bool Completed { get; private set; }
-    public TaskCategory Category { get; private set; }
-    public int SortOrder { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; }
-    public DateTimeOffset UpdatedAt { get; private set; }
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public string TitleAr { get; set; } = string.Empty;
+    public string TitleEn { get; set; } = string.Empty;
+    public int DurationMinutes { get; set; }
+    public TimeOnly? ScheduledTime { get; set; }
+    public bool Completed { get; set; }
+    public TaskCategory Category { get; set; }
+    public int SortOrder { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 
     public IReadOnlyCollection<TaskSubTask> SubTasks => _subTasks.AsReadOnly();
 

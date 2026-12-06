@@ -1391,9 +1391,24 @@ export default function App() {
       <AuthScreen
         lang={lang}
         theme={theme}
+        defaultFirstName={userFirstName}
+        defaultLastName={userLastName}
+        defaultEmail={userEmail}
         onToggleLang={toggleLang}
         onToggleTheme={toggleTheme}
         onBack={() => setScreen(ScreenId.WELCOME)}
+        onAuthenticated={(first, last, email, avatarUrl, accessToken) => {
+          setUserFirstName(first);
+          setUserLastName(last);
+          setUserEmail(email);
+          if (avatarUrl !== undefined) {
+            setUserAvatar(avatarUrl);
+          }
+          if (accessToken) {
+            hydrateFromBackend(accessToken);
+          }
+          setScreen(ScreenId.PROFILING);
+        }}
       />
     );
   } else if (screen === ScreenId.PROFILING) {

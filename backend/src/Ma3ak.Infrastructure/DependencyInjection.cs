@@ -33,6 +33,7 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<Ma3ak.Application.Features.Notifications.INotificationService, NotificationService>();
         services.AddScoped<Ma3ak.Application.Features.Proofs.IProofService, ProofService>();
         services.AddHttpClient<Ma3ak.Application.Features.Auth.IAuthService, SupabaseAuthService>();
+        services.AddSingleton<Ma3ak.Application.Features.Auth.IResetCodeStore, InMemoryResetCodeStore>();
         services.AddScoped<Ma3ak.Application.Features.Challenges.IChallengeService, ChallengeService>();
         services.AddScoped<Ma3ak.Application.Features.Analytics.IAnalyticsService, AnalyticsService>();
 

@@ -9,5 +9,11 @@ namespace Ma3ak.Application.Features.Auth;
 public interface IAuthService
 {
     Task<Result<AuthSessionDto>> LoginAsync(LoginRequest request, CancellationToken ct = default);
-    Task<Result<AuthUserDto>> RegisterAsync(LoginRequest request, CancellationToken ct = default);
+
+    /// <summary>Creates the account (email already confirmed) and returns a session.</summary>
+    Task<Result<AuthSessionDto>> RegisterAsync(RegisterRequest request, CancellationToken ct = default);
+
+    Task<Result<AuthUserDto>> FindUserByEmailAsync(string email, CancellationToken ct = default);
+
+    Task<Result<bool>> UpdatePasswordAsync(string email, string newPassword, CancellationToken ct = default);
 }

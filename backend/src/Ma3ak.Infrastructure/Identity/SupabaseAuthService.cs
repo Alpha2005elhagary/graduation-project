@@ -62,27 +62,30 @@ public sealed class SupabaseAuthService : IAuthService
 
         var userId = string.Empty;
         var email = request.Email;
+        string? firstName = null;
+        string? lastName = null;
         if (root.TryGetProperty("user", out var user))
         {
             userId = user.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty;
             email = user.TryGetProperty("email", out var em) ? em.GetString() ?? request.Email : request.Email;
+            ReadNames(user, out firstName, out lastName);
         }
 
         return Result<AuthSessionDto>.Success(
             new AuthSessionDto(accessToken, refreshToken, tokenType, expiresIn,
-                new AuthUserDto(userId, email)));
+                new AuthUserDto(userId, email, firstName, lastName)));
     }
 
-    public async Task<Result<AuthUserDto>> RegisterAsync(LoginRequest request, CancellationToken ct = default)
+    public async Task<Result<AuthSessionDto>> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
         {
-            return Result<AuthUserDto>.Failure("auth.invalid", "Email and password are required.");
+            return Result<AuthSessionDto>.Failure("auth.invalid", "Email and password are required.");
         }
 
         if (string.IsNullOrWhiteSpace(_options.Url) || string.IsNullOrWhiteSpace(_options.ServiceRoleKey))
         {
-            return Result<AuthUserDto>.Failure("auth.not_configured", "Supabase auth is not configured.");
+            return Result<AuthSessionDto>.Failure("auth.not_configured", "Supabase auth is not configured.");
         }
 
         using var message = new HttpRequestMessage(
@@ -94,6 +97,11 @@ public sealed class SupabaseAuthService : IAuthService
                 email = request.Email,
                 password = request.Password,
                 email_confirm = true,
+                user_metadata = new
+                {
+                    first_name = request.FirstName ?? string.Empty,
+                    last_name = request.LastName ?? string.Empty,
+                },
             }),
         };
         AddServiceHeaders(message);
@@ -103,7 +111,14 @@ public sealed class SupabaseAuthService : IAuthService
 
         if (!response.IsSuccessStatusCode)
         {
-            return Result<AuthUserDto>.Failure("auth.register_failed", DescribeError(body));
+            return Result<AuthSessionDto>.Failure("auth.register_failed", DescribeError(body));
+        }
+
+        // Sign the new account in right away so the client gets a usable token.
+        var session = await LoginAsync(new LoginRequest(request.Email, request.Password), ct);
+        if (!session.IsSuccess)
+        {
+            return session;
         }
 
         using var doc = JsonDocument.Parse(body);
@@ -111,7 +126,111 @@ public sealed class SupabaseAuthService : IAuthService
         var userId = root.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty;
         var email = root.TryGetProperty("email", out var em) ? em.GetString() ?? request.Email : request.Email;
 
-        return Result<AuthUserDto>.Success(new AuthUserDto(userId, email));
+        var sessionValue = session.Value;
+        return Result<AuthSessionDto>.Success(
+            sessionValue with
+            {
+                User = sessionValue.User with
+                {
+                    Id = string.IsNullOrWhiteSpace(sessionValue.User.Id) ? userId : sessionValue.User.Id,
+                    Email = string.IsNullOrWhiteSpace(sessionValue.User.Email) ? email : sessionValue.User.Email,
+                    FirstName = sessionValue.User.FirstName ?? request.FirstName,
+                    LastName = sessionValue.User.LastName ?? request.LastName,
+                },
+            });
+    }
+
+    public async Task<Result<AuthUserDto>> FindUserByEmailAsync(string email, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.Url) || string.IsNullOrWhiteSpace(_options.ServiceRoleKey))
+        {
+            return Result<AuthUserDto>.Failure("auth.not_configured", "Supabase auth is not configured.");
+        }
+
+        using var message = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{_options.Url.TrimEnd('/')}/auth/v1/admin/users?page=1&per_page=1000");
+        AddServiceHeaders(message);
+
+        using var response = await _http.SendAsync(message, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            return Result<AuthUserDto>.Failure("auth.lookup_failed", DescribeError(body));
+        }
+
+        using var doc = JsonDocument.Parse(body);
+        if (!doc.RootElement.TryGetProperty("users", out var users) || users.ValueKind != JsonValueKind.Array)
+        {
+            return Result<AuthUserDto>.Failure("auth.lookup_failed", "Unexpected users response.");
+        }
+
+        foreach (var user in users.EnumerateArray())
+        {
+            var userEmail = user.TryGetProperty("email", out var em) ? em.GetString() : null;
+            if (!string.Equals(userEmail, email, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var userId = user.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty;
+            ReadNames(user, out var firstName, out var lastName);
+            return Result<AuthUserDto>.Success(new AuthUserDto(userId, userEmail ?? email, firstName, lastName));
+        }
+
+        return Result<AuthUserDto>.Failure("auth.user_not_found", "No account uses this email.");
+    }
+
+    public async Task<Result<bool>> UpdatePasswordAsync(string email, string newPassword, CancellationToken ct = default)
+    {
+        if (newPassword.Length < 6)
+        {
+            return Result<bool>.Failure("auth.weak_password", "Password must be at least 6 characters.");
+        }
+
+        var found = await FindUserByEmailAsync(email, ct);
+        if (!found.IsSuccess)
+        {
+            return Result<bool>.Failure(
+                found.Error?.Code ?? "auth.user_not_found",
+                found.Error?.Message ?? "No account uses this email.");
+        }
+
+        using var message = new HttpRequestMessage(
+            HttpMethod.Put,
+            $"{_options.Url.TrimEnd('/')}/auth/v1/admin/users/{found.Value.Id}")
+        {
+            Content = JsonContent.Create(new { password = newPassword }),
+        };
+        AddServiceHeaders(message);
+
+        using var response = await _http.SendAsync(message, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            return Result<bool>.Failure("auth.update_failed", DescribeError(body));
+        }
+
+        return Result<bool>.Success(true);
+    }
+
+    private static void ReadNames(JsonElement user, out string? firstName, out string? lastName)
+    {
+        firstName = null;
+        lastName = null;
+        if (!user.TryGetProperty("user_metadata", out var meta) || meta.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        if (meta.TryGetProperty("first_name", out var fn) && fn.ValueKind == JsonValueKind.String)
+        {
+            firstName = fn.GetString();
+        }
+        if (meta.TryGetProperty("last_name", out var ln) && ln.ValueKind == JsonValueKind.String)
+        {
+            lastName = ln.GetString();
+        }
     }
 
     private void AddServiceHeaders(HttpRequestMessage message)

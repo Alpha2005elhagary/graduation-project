@@ -1,29 +1,116 @@
+using System.Text;
+using DotNetEnv;
+using Ma3ak.Application;
+using Ma3ak.Infrastructure;
+using Ma3ak.Infrastructure.Options;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
+
+// Load .env (gitignored) if present — .NET config also reads env vars with __ separators.
+string? envPath = null;
+var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
+for (var i = 0; i < 4 && dir is not null; i++, dir = dir.Parent)
+{
+    var candidate = Path.Combine(dir.FullName, ".env");
+    if (File.Exists(candidate)) { envPath = candidate; break; }
+}
+if (envPath is not null) Env.Load(envPath);
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+// --- Authentication: Supabase JWT (HS256 with the project's JWT secret) ---
+var supabase = builder.Configuration.GetSection("Supabase").Get<SupabaseOptions>() ?? new SupabaseOptions();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        // Support both ES256 (asymmetric, via JWKS/OIDC discovery) and HS256 (legacy symmetric).
+        if (!string.IsNullOrWhiteSpace(supabase.Url))
+        {
+            options.Authority = supabase.AuthIssuer;
+            options.Audience = "authenticated";
+            options.RequireHttpsMetadata = true;
+        }
+
+        var tvp = new TokenValidationParameters
+        {
+            ValidateIssuer = !string.IsNullOrWhiteSpace(supabase.AuthIssuer),
+            ValidIssuer = supabase.AuthIssuer,
+            ValidateAudience = true,
+            ValidAudience = "authenticated",
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1),
+        };
+
+        if (!string.IsNullOrWhiteSpace(supabase.JwtSecret))
+        {
+            tvp.IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(supabase.JwtSecret));
+        }
+
+        options.TokenValidationParameters = tvp;
+
+        options.Events = new JwtBearerEvents
+        {
+            OnAuthenticationFailed = ctx =>
+            {
+                // Safe diagnostic: no token/secret values.
+                ctx.Response.Headers["X-Auth-Error"] = ctx.Exception.GetType().Name;
+                return Task.CompletedTask;
+            },
+        };
+    });
+
+builder.Services.AddAuthorization();
+
 builder.Services.AddControllersWithViews();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new OpenApiInfo { Title = "Ma3ak API", Version = "v1" });
+    c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Supabase access token: Bearer <jwt>",
+    });
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } },
+            Array.Empty<string>()
+        },
+    });
+});
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (!app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+    app.UseDeveloperExceptionPage();
+}
+else
 {
     app.UseExceptionHandler("/Home/Error");
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
 
 app.UseHttpsRedirection();
+app.UseStaticFiles();
 app.UseRouting();
-
+app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapStaticAssets();
-
+app.MapControllers();
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}")
-    .WithStaticAssets();
-
+    pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();

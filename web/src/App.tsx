@@ -51,7 +51,11 @@ import {
 } from "./utils/reflectionSentiment";
 import { evaluateTrophies } from "./utils/trophies";
 import { INITIAL_BEDTIME_SETTINGS, isBedtimeModeActive } from "./utils/bedtime";
-import { initGoogleAuth, signOutGoogle } from "./googleAuth";
+import {
+  consumeOAuthRedirect,
+  getStoredProfile,
+  signOutSupabase,
+} from "./supabaseAuth";
 
 const STORAGE_KEY = "ma3ak_app_state_v1";
 const GUIDE_SEEN_KEY = "ma3ak_feature_guide_seen_v1";
@@ -461,9 +465,7 @@ export default function App() {
   const themeOverlayTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const unsubscribeGoogleAuth = initGoogleAuth();
     return () => {
-      unsubscribeGoogleAuth();
       if (themeTransitionTimerRef.current !== null) {
         window.clearTimeout(themeTransitionTimerRef.current);
       }
@@ -563,13 +565,19 @@ export default function App() {
         return res.json() as Promise<PersistedState>;
       })
       .then((state) => {
-        setScreen(state.screen ?? ScreenId.DASHBOARD);
+        const googleProfile = getStoredProfile();
+        const remoteEmail = state.userEmail ?? "";
+        // A profile row only exists after the user saved once, so a signed-in
+        // account without a server profile still gets its Google name/photo.
+        setScreen(
+          remoteEmail ? state.screen ?? ScreenId.DASHBOARD : ScreenId.PROFILING
+        );
         setLang(state.lang ?? "ar");
         setTheme(state.theme ?? "light");
-        setUserFirstName(state.userFirstName ?? "");
-        setUserLastName(state.userLastName ?? "");
-        setUserEmail(state.userEmail ?? "");
-        setUserAvatar(state.userAvatar ?? null);
+        setUserFirstName(state.userFirstName || googleProfile?.firstName || "");
+        setUserLastName(state.userLastName || googleProfile?.lastName || "");
+        setUserEmail(remoteEmail || googleProfile?.email || "");
+        setUserAvatar(state.userAvatar ?? googleProfile?.avatarUrl ?? null);
         setUserProfileText(state.userProfileText ?? "");
         setHabits(state.habits ?? []);
         setTasks(state.tasks ?? []);
@@ -591,9 +599,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // A Google redirect back from Supabase carries the session in the URL hash.
+    const oauthSession = consumeOAuthRedirect();
     const fromQuery = new URLSearchParams(window.location.search).get("token");
     hydrateFromBackend(
-      fromQuery ||
+      oauthSession?.token ||
+        fromQuery ||
         localStorage.getItem("ma3ak_test_token") ||
         sessionStorage.getItem("ma3ak_api_token")
     );
@@ -1380,24 +1391,9 @@ export default function App() {
       <AuthScreen
         lang={lang}
         theme={theme}
-        defaultFirstName={userFirstName}
-        defaultLastName={userLastName}
-        defaultEmail={userEmail}
         onToggleLang={toggleLang}
         onToggleTheme={toggleTheme}
         onBack={() => setScreen(ScreenId.WELCOME)}
-        onAuthenticated={(first, last, email, avatarUrl, accessToken) => {
-          setUserFirstName(first);
-          setUserLastName(last);
-          setUserEmail(email);
-          if (avatarUrl !== undefined) {
-            setUserAvatar(avatarUrl);
-          }
-          if (accessToken) {
-            hydrateFromBackend(accessToken);
-          }
-          setScreen(ScreenId.PROFILING);
-        }}
       />
     );
   } else if (screen === ScreenId.PROFILING) {
@@ -1443,7 +1439,10 @@ export default function App() {
         onToggleBedtime={handleToggleBedtimeQuick}
         onToggleLang={toggleLang}
         onLogout={() => {
-          void signOutGoogle();
+          void signOutSupabase();
+          backendTokenRef.current = null;
+          backendHydratedRef.current = false;
+          setBackendStatus("off");
           setScreen(ScreenId.WELCOME);
         }}
       >

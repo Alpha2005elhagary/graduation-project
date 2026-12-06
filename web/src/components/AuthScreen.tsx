@@ -31,7 +31,8 @@ interface AuthScreenProps {
     firstName: string,
     lastName: string,
     email: string,
-    avatarUrl?: string | null
+    avatarUrl?: string | null,
+    accessToken?: string | null
   ) => void;
 }
 
@@ -143,6 +144,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         });
         const data = (await res.json()) as {
           error?: string;
+          accessToken?: string;
           user?: { firstName: string; lastName: string; email: string };
         };
         if (!res.ok || !data.user) {
@@ -152,7 +154,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         onAuthenticated(
           data.user.firstName,
           data.user.lastName,
-          data.user.email
+          data.user.email,
+          undefined,
+          data.accessToken
         );
       } catch {
         setErrorMsg(
@@ -180,6 +184,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       });
       const data = (await res.json()) as {
         error?: string;
+        accessToken?: string;
         user?: { firstName: string; lastName: string; email: string };
       };
       if (!res.ok || !data.user) {
@@ -202,7 +207,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         data.user.lastName ||
         (data.user.email === "omar@ma3ak.app" ? defaultLastName : "");
 
-      onAuthenticated(resolvedFirst, resolvedLast, data.user.email);
+      onAuthenticated(
+        resolvedFirst,
+        resolvedLast,
+        data.user.email,
+        undefined,
+        data.accessToken
+      );
     } catch {
       setErrorMsg(
         lang === "ar"

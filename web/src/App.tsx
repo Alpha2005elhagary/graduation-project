@@ -545,14 +545,8 @@ export default function App() {
   }, [lang, theme, bedtimeWarmActive]);
 
   // Hydrate from the Ma3ak backend when an API token is provided (?token=, the
-  // auth test page, or a previous session). Falls back to local demo data.
-  useEffect(() => {
-    const fromQuery = new URLSearchParams(window.location.search).get("token");
-    const token =
-      fromQuery ||
-      localStorage.getItem("ma3ak_test_token") ||
-      sessionStorage.getItem("ma3ak_api_token");
-
+  // auth test page, a previous session, or a fresh sign-in). Falls back to local demo data.
+  const hydrateFromBackend = useCallback((token: string | null) => {
     if (!token) {
       setBackendStatus("off");
       return;
@@ -562,7 +556,6 @@ export default function App() {
     sessionStorage.setItem("ma3ak_api_token", token);
     setBackendStatus("connecting");
 
-    let cancelled = false;
     fetch("/api/state", { headers: { Authorization: `Bearer ${token}` } })
       .then((res) => {
         if (res.status === 401) throw new Error("unauthorized");
@@ -570,7 +563,6 @@ export default function App() {
         return res.json() as Promise<PersistedState>;
       })
       .then((state) => {
-        if (cancelled) return;
         setScreen(state.screen ?? ScreenId.DASHBOARD);
         setLang(state.lang ?? "ar");
         setTheme(state.theme ?? "light");
@@ -595,14 +587,17 @@ export default function App() {
         backendHydratedRef.current = true;
         setBackendStatus("on");
       })
-      .catch(() => {
-        if (!cancelled) setBackendStatus("error");
-      });
-
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => setBackendStatus("error"));
   }, []);
+
+  useEffect(() => {
+    const fromQuery = new URLSearchParams(window.location.search).get("token");
+    hydrateFromBackend(
+      fromQuery ||
+        localStorage.getItem("ma3ak_test_token") ||
+        sessionStorage.getItem("ma3ak_api_token")
+    );
+  }, [hydrateFromBackend]);
 
   // Persist app state
   useEffect(() => {
@@ -1391,12 +1386,15 @@ export default function App() {
         onToggleLang={toggleLang}
         onToggleTheme={toggleTheme}
         onBack={() => setScreen(ScreenId.WELCOME)}
-        onAuthenticated={(first, last, email, avatarUrl) => {
+        onAuthenticated={(first, last, email, avatarUrl, accessToken) => {
           setUserFirstName(first);
           setUserLastName(last);
           setUserEmail(email);
           if (avatarUrl !== undefined) {
             setUserAvatar(avatarUrl);
+          }
+          if (accessToken) {
+            hydrateFromBackend(accessToken);
           }
           setScreen(ScreenId.PROFILING);
         }}

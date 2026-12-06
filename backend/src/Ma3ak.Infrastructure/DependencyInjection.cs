@@ -1,4 +1,5 @@
 using Ma3ak.Application.Common.Interfaces;
+using Ma3ak.Infrastructure.Email;
 using Ma3ak.Infrastructure.Identity;
 using Ma3ak.Infrastructure.Options;
 using Ma3ak.Infrastructure.Persistence;
@@ -34,6 +35,7 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<Ma3ak.Application.Features.Proofs.IProofService, ProofService>();
         services.AddHttpClient<Ma3ak.Application.Features.Auth.IAuthService, SupabaseAuthService>();
         services.AddSingleton<Ma3ak.Application.Features.Auth.IResetCodeStore, InMemoryResetCodeStore>();
+        services.AddSingleton<Ma3ak.Application.Common.Interfaces.IEmailSender, SmtpEmailSender>();
         services.AddScoped<Ma3ak.Application.Features.Challenges.IChallengeService, ChallengeService>();
         services.AddScoped<Ma3ak.Application.Features.Analytics.IAnalyticsService, AnalyticsService>();
 

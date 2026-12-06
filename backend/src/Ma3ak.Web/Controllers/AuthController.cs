@@ -17,17 +17,20 @@ public sealed class AuthController : ControllerBase
     private readonly IAuthService _auth;
     private readonly ICurrentUser _currentUser;
     private readonly IResetCodeStore _codes;
+    private readonly IEmailSender _email;
     private readonly IWebHostEnvironment _env;
 
     public AuthController(
         IAuthService auth,
         ICurrentUser currentUser,
         IResetCodeStore codes,
+        IEmailSender email,
         IWebHostEnvironment env)
     {
         _auth = auth;
         _currentUser = currentUser;
         _codes = codes;
+        _email = email;
         _env = env;
     }
 
@@ -70,11 +73,40 @@ public sealed class AuthController : ControllerBase
             return NotFound(new { ok = false, error = "لا يوجد حساب بهذا البريد الإلكتروني." });
         }
 
-        var code = _codes.Issue(request.Email.Trim());
+        var email = request.Email.Trim();
+        var code = _codes.Issue(email);
+        var arabic = !string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase);
+
+        var html = arabic
+            ? $"""
+              <div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.9">
+                <h2>إعادة تعيين كلمة المرور</h2>
+                <p>كود التحقق الخاص بك في تطبيق معاك هو:</p>
+                <p style="font-size:30px;letter-spacing:8px;font-weight:bold">{code}</p>
+                <p>الكود صالح لمدة 10 دقائق. لو مش انت اللي طلبته تجاهل الرسالة.</p>
+              </div>
+              """
+            : $"""
+              <div style="font-family:Arial,sans-serif;line-height:1.7">
+                <h2>Reset your password</h2>
+                <p>Your MA3AK verification code is:</p>
+                <p style="font-size:30px;letter-spacing:8px;font-weight:bold">{code}</p>
+                <p>This code expires in 10 minutes. Ignore this email if you did not request it.</p>
+              </div>
+              """;
+
+        var sent = await _email.SendAsync(
+            email,
+            arabic ? "كود إعادة تعيين كلمة المرور — معاك" : "Your MA3AK password reset code",
+            html,
+            ct);
+
         return Ok(new
         {
             ok = true,
-            previewOtp = _env.IsDevelopment() ? code : null,
+            emailSent = sent,
+            // Without SMTP (or in Development) the code is echoed so the flow stays testable.
+            previewOtp = _env.IsDevelopment() || !_email.IsConfigured ? code : null,
         });
     }
 

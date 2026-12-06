@@ -25,6 +25,14 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IProfileRepository, ProfileRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<Ma3ak.Application.Features.State.IStateService, StateService>();
+        services.AddScoped<Ma3ak.Application.Features.Habits.IHabitService, HabitService>();
+        services.AddScoped<Ma3ak.Application.Features.Tasks.ITaskService, TaskService>();
+        services.AddScoped<Ma3ak.Application.Features.Reflections.IReflectionService, ReflectionService>();
+        services.AddScoped<Ma3ak.Application.Features.Focus.IFocusService, FocusService>();
+        services.AddScoped<Ma3ak.Application.Features.Settings.ISettingsService, SettingsService>();
+        services.AddScoped<Ma3ak.Application.Features.Notifications.INotificationService, NotificationService>();
+        services.AddScoped<Ma3ak.Application.Features.Proofs.IProofService, ProofService>();
+        services.AddHttpClient<Ma3ak.Application.Features.Auth.IAuthService, SupabaseAuthService>();
         services.AddScoped<Ma3ak.Application.Features.Challenges.IChallengeService, ChallengeService>();
         services.AddScoped<Ma3ak.Application.Features.Analytics.IAnalyticsService, AnalyticsService>();
 

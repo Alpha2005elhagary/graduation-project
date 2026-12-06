@@ -1,8 +1,9 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Ma3ak.Application.Common.Interfaces;
 using Ma3ak.Application.Features.State;
+using Ma3ak.Application.Features.Tasks;
+using Ma3ak.Web.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,45 +12,49 @@ namespace Ma3ak.Web.Controllers;
 [ApiController]
 [Route("api/tasks")]
 [Authorize]
-public class TasksController : ControllerBase
+public sealed class TasksController : ControllerBase
 {
     private readonly ICurrentUser _currentUser;
-    private readonly IStateService _state;
-    public TasksController(ICurrentUser currentUser, IStateService state) { _currentUser = currentUser; _state = state; }
+    private readonly ITaskService _tasks;
+
+    public TasksController(ICurrentUser currentUser, ITaskService tasks)
+    {
+        _currentUser = currentUser;
+        _tasks = tasks;
+    }
 
     [HttpGet]
-    public async Task<ActionResult> Get(CancellationToken ct)
+    public async Task<IActionResult> Get(CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return Ok(await _state.GetTasksAsync(u.Value, ct));
+        var userId = _currentUser.Id;
+        return userId is null ? Unauthorized() : (await _tasks.GetAsync(userId.Value, ct)).ToActionResult();
     }
 
     [HttpPost]
-    public async Task<ActionResult> Create([FromBody] TaskItemDto task, CancellationToken ct)
+    public async Task<IActionResult> Create([FromBody] TaskItemDto task, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return Ok(await _state.AddTaskAsync(u.Value, task, ct));
+        var userId = _currentUser.Id;
+        return userId is null ? Unauthorized() : (await _tasks.AddAsync(userId.Value, task, ct)).ToActionResult();
     }
 
     [HttpPut("{id}")]
-    public async Task<ActionResult> Update(string id, [FromBody] TaskItemDto task, CancellationToken ct)
+    public async Task<IActionResult> Update(string id, [FromBody] TaskItemDto task, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        var r = await _state.UpdateTaskAsync(u.Value, id, task, ct);
-        return r is null ? NotFound() : Ok(r);
+        var userId = _currentUser.Id;
+        return userId is null ? Unauthorized() : (await _tasks.UpdateAsync(userId.Value, id, task, ct)).ToActionResult();
     }
 
     [HttpDelete("{id}")]
-    public async Task<ActionResult> Delete(string id, CancellationToken ct)
+    public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return await _state.DeleteTaskAsync(u.Value, id, ct) ? NoContent() : NotFound();
+        var userId = _currentUser.Id;
+        return userId is null ? Unauthorized() : (await _tasks.DeleteAsync(userId.Value, id, ct)).ToActionResult();
     }
 
     [HttpPost("{id}/subtasks/{subId}/toggle")]
-    public async Task<ActionResult> ToggleSub(string id, string subId, CancellationToken ct)
+    public async Task<IActionResult> ToggleSubTask(string id, string subId, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return await _state.ToggleSubTaskAsync(u.Value, id, subId, ct) ? NoContent() : NotFound();
+        var userId = _currentUser.Id;
+        return userId is null ? Unauthorized() : (await _tasks.ToggleSubTaskAsync(userId.Value, id, subId, ct)).ToActionResult();
     }
 }

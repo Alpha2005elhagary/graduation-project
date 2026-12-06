@@ -38,4 +38,20 @@ public class AnalyticsController : ControllerBase
         if (userId is null) return Unauthorized();
         return Ok(await _analytics.GetTrophiesAsync(userId.Value, ct));
     }
+
+    [HttpGet("weekly-sentiment")]
+    public async Task<ActionResult<WeeklySentimentDto>> WeeklySentiment(CancellationToken ct)
+    {
+        var userId = _currentUser.Id;
+        if (userId is null) return Unauthorized();
+        return Ok(await _analytics.GetWeeklySentimentAsync(userId.Value, ct));
+    }
+
+    [HttpGet("progress")]
+    public async Task<ActionResult<ProgressAnalysisDto>> Progress([FromQuery] int rangeDays, CancellationToken ct)
+    {
+        var userId = _currentUser.Id;
+        if (userId is null) return Unauthorized();
+        return Ok(await _analytics.GetProgressAsync(userId.Value, rangeDays, ct));
+    }
 }

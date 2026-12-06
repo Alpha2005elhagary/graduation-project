@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ma3ak — اختبار المصادقة والصلاحيات</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --muted: #94a3b8; --text: #e2e8f0;
+    --accent: #38bdf8; --ok: #22c55e; --bad: #ef4444; --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: system-ui, "Segoe UI", Tahoma, sans-serif; padding: 24px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: .9rem; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; max-width: 1100px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid #334155; border-radius: 14px; padding: 18px; }
+  .card h2 { font-size: 1rem; margin: 0 0 14px; color: var(--accent); }
+  label { display: block; font-size: .82rem; color: var(--muted); margin: 10px 0 5px; }
+  input { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #475569;
+          background: #0b1220; color: var(--text); font-size: .95rem; }
+  button { padding: 10px 14px; border: 0; border-radius: 9px; cursor: pointer;
+           font-weight: 600; font-size: .9rem; background: var(--accent); color: #04222f; }
+  button.ghost { background: #334155; color: var(--text); }
+  button.danger { background: var(--bad); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .status { margin-top: 14px; font-size: .88rem; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: .8rem; }
+  .pill.ok { background: rgba(34,197,94,.15); color: var(--ok); }
+  .pill.bad { background: rgba(239,68,68,.15); color: var(--bad); }
+  .pill.warn { background: rgba(245,158,11,.15); color: var(--warn); }
+  pre { background: #0b1220; border: 1px solid #334155; border-radius: 10px; padding: 12px;
+        overflow: auto; max-height: 260px; font-size: .8rem; direction: ltr; text-align: left; }
+  .token { word-break: break-all; font-size: .72rem; color: var(--muted); direction: ltr; text-align: left; }
+  .hint { color: var(--muted); font-size: .78rem; margin-top: 8px; }
+  .ok-text { color: var(--ok); } .bad-text { color: var(--bad); }
+</style>
+</head>
+<body>
+  <h1>Ma3ak — اختبار المصادقة (Authentication) والصلاحيات (Authorization)</h1>
+  <div class="sub">هذه الصفحة تختبر الـ API الحقيقي: تسجيل الدخول عبر Supabase ثم الوصول endpoints محمية بـ JWT.</div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>1) تسجيل الدخول</h2>
+      <label for="email">البريد الإلكتروني</label>
+      <input id="email" type="email" placeholder="you@example.com" autocomplete="username" />
+      <label for="password">كلمة المرور</label>
+      <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+      <div class="row">
+        <button onclick="doLogin()">دخول</button>
+        <button class="ghost" onclick="doRegister()">إنشاء حساب</button>
+        <button class="ghost" onclick="clearToken()">خروج / مسح التوكن</button>
+      </div>
+      <div class="status" id="loginStatus"></div>
+      <div class="token" id="tokenPreview"></div>
+      <div class="hint">ملاحظة: إنشاء الحساب متاح هنا لأغراض الاختبار فقط.</div>
+    </div>
+
+    <div class="card">
+      <h2>2) اختبار الصلاحيات</h2>
+      <div class="row">
+        <button onclick="whoami()">GET /api/auth/whoami</button>
+        <button onclick="call('/api/me')">GET /api/me</button>
+        <button onclick="call('/api/state')">GET /api/state</button>
+        <button onclick="call('/api/challenges')">GET /api/challenges</button>
+        <button onclick="call('/api/analytics/level')">GET /api/analytics/level</button>
+        <button class="danger" onclick="callRaw('')">بدون توكن (متوقع 401)</button>
+      </div>
+      <div class="status" id="apiStatus"></div>
+      <pre id="output">— لم يُنفَّذ أي طلب بعد —</pre>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const key = "ma3ak_test_token";
+  let token = localStorage.getItem(key) || "";
+
+  function setToken(t) {
+    token = t || "";
+    localStorage.setItem(key, token);
+    $("tokenPreview").textContent = token ? ("Bearer " + token.slice(0, 28) + "…") : "لا يوجد توكن";
+  }
+
+  function clearToken() {
+    setToken("");
+    $("loginStatus").innerHTML = '<span class="pill warn">تم مسح التوكن</span>';
+    $("output").textContent = "— لم يُنفَّذ أي طلب —";
+  }
+
+  function statusPill(code) {
+    const cls = code >= 200 && code < 300 ? "ok" : code === 401 || code === 403 ? "warn" : "bad";
+    return `<span class="pill ${cls}">HTTP ${code}</span>`;
+  }
+
+  async function postJson(url, body) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    let data; try { data = JSON.parse(text); } catch { data = text; }
+    return { res, data };
+  }
+
+  async function doLogin() {
+    const email = $("email").value.trim();
+    const password = $("password").value;
+    if (!email || !password) {
+      $("loginStatus").innerHTML = '<span class="pill bad">أدخل البريد وكلمة المرور</span>';
+      return;
+    }
+    $("loginStatus").innerHTML = '<span class="pill warn">جارٍ الدخول…</span>';
+    try {
+      const { res, data } = await postJson("/api/auth/login", { email, password });
+      if (res.ok && data.accessToken) {
+        setToken(data.accessToken);
+        $("loginStatus").innerHTML =
+          statusPill(res.status) + ` <span class="ok-text">تم الدخول: ${data.user.email}</span>`;
+      } else {
+        setToken("");
+        $("loginStatus").innerHTML = statusPill(res.status) + ` <span class="bad-text">${data.message || "فشل الدخول"}</span>`;
+        $("output").textContent = JSON.stringify(data, null, 2);
+      }
+    } catch (e) {
+      $("loginStatus").innerHTML = `<span class="pill bad">خطأ: ${e.message}</span>`;
+    }
+  }
+
+  async function doRegister() {
+    const email = $("email").value.trim();
+    const password = $("password").value;
+    if (!email || !password) {
+      $("loginStatus").innerHTML = '<span class="pill bad">أدخل البريد وكلمة المرور</span>';
+      return;
+    }
+    $("loginStatus").innerHTML = '<span class="pill warn">جارٍ إنشاء الحساب…</span>';
+    const { res, data } = await postJson("/api/auth/register", { email, password });
+    if (res.ok) {
+      $("loginStatus").innerHTML = statusPill(res.status) +
+        ` <span class="ok-text">تم إنشاء الحساب (${data.email}) — اضغط دخول</span>`;
+    } else {
+      $("loginStatus").innerHTML = statusPill(res.status) + ` <span class="bad-text">${data.message || "فشل الإنشاء"}</span>`;
+      $("output").textContent = JSON.stringify(data, null, 2);
+    }
+  }
+
+  async function call(path) {
+    $("apiStatus").innerHTML = '<span class="pill warn">جارٍ الطلب…</span>';
+    try {
+      const res = await fetch(path, { headers: token ? { Authorization: "Bearer " + token } : {} });
+      const data = await readBody(res);
+      $("apiStatus").innerHTML = statusPill(res.status) +
+        (res.status === 401 ? ' <span class="bad-text">مرفوض — لا صلاحية</span>' : ' <span class="ok-text">مسموح</span>');
+      $("output").textContent = JSON.stringify(data, null, 2);
+    } catch (e) {
+      $("apiStatus").innerHTML = `<span class="pill bad">خطأ: ${e.message}</span>`;
+    }
+  }
+
+  async function callRaw() {
+    $("apiStatus").innerHTML = '<span class="pill warn">جارٍ الطلب بدون توكن…</span>';
+    const res = await fetch("/api/state");
+    const data = await readBody(res);
+    $("apiStatus").innerHTML = statusPill(res.status) +
+      (res.status === 401 ? ' <span class="ok-text">صحيح: الطلب بدون توكن مرفوض</span>' : ' <span class="bad-text">تحذير: endpoint غير محمي</span>');
+    $("output").textContent = JSON.stringify(data, null, 2);
+  }
+
+  async function whoami() {
+    $("apiStatus").innerHTML = '<span class="pill warn">جارٍ التحقق…</span>';
+    const res = await fetch("/api/auth/whoami", { headers: token ? { Authorization: "Bearer " + token } : {} });
+    const data = await readBody(res);
+    $("apiStatus").innerHTML = statusPill(res.status);
+    $("output").textContent = JSON.stringify(data, null, 2);
+  }
+
+  async function readBody(res) {
+    const text = await res.text();
+    try { return JSON.parse(text); } catch { return text; }
+  }
+
+  setToken(token);
+</script>
+</body>
+</html>

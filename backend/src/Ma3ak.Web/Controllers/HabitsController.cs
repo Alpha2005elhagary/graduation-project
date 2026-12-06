@@ -1,8 +1,9 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Ma3ak.Application.Common.Interfaces;
+using Ma3ak.Application.Features.Habits;
 using Ma3ak.Application.Features.State;
+using Ma3ak.Web.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,45 +12,59 @@ namespace Ma3ak.Web.Controllers;
 [ApiController]
 [Route("api/habits")]
 [Authorize]
-public class HabitsController : ControllerBase
+public sealed class HabitsController : ControllerBase
 {
     private readonly ICurrentUser _currentUser;
-    private readonly IStateService _state;
-    public HabitsController(ICurrentUser currentUser, IStateService state) { _currentUser = currentUser; _state = state; }
+    private readonly IHabitService _habits;
+
+    public HabitsController(ICurrentUser currentUser, IHabitService habits)
+    {
+        _currentUser = currentUser;
+        _habits = habits;
+    }
 
     [HttpGet]
-    public async Task<ActionResult> Get(CancellationToken ct)
+    public async Task<IActionResult> Get(CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return Ok(await _state.GetHabitsAsync(u.Value, ct));
+        var userId = _currentUser.Id;
+        return userId is null
+            ? Unauthorized()
+            : (await _habits.GetAsync(userId.Value, ct)).ToActionResult();
     }
 
     [HttpPost]
-    public async Task<ActionResult> Create([FromBody] HabitDto habit, CancellationToken ct)
+    public async Task<IActionResult> Create([FromBody] HabitDto habit, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return Ok(await _state.AddHabitAsync(u.Value, habit, ct));
+        var userId = _currentUser.Id;
+        return userId is null
+            ? Unauthorized()
+            : (await _habits.AddAsync(userId.Value, habit, ct)).ToActionResult();
     }
 
     [HttpPut("{id}")]
-    public async Task<ActionResult> Update(string id, [FromBody] HabitDto habit, CancellationToken ct)
+    public async Task<IActionResult> Update(string id, [FromBody] HabitDto habit, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        var r = await _state.UpdateHabitAsync(u.Value, id, habit, ct);
-        return r is null ? NotFound() : Ok(r);
+        var userId = _currentUser.Id;
+        return userId is null
+            ? Unauthorized()
+            : (await _habits.UpdateAsync(userId.Value, id, habit, ct)).ToActionResult();
     }
 
     [HttpDelete("{id}")]
-    public async Task<ActionResult> Delete(string id, CancellationToken ct)
+    public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return await _state.DeleteHabitAsync(u.Value, id, ct) ? NoContent() : NotFound();
+        var userId = _currentUser.Id;
+        return userId is null
+            ? Unauthorized()
+            : (await _habits.DeleteAsync(userId.Value, id, ct)).ToActionResult();
     }
 
     [HttpPost("{id}/checkins")]
-    public async Task<ActionResult> AddCheckIn(string id, [FromBody] HabitCheckInDto checkIn, CancellationToken ct)
+    public async Task<IActionResult> AddCheckIn(string id, [FromBody] HabitCheckInDto checkIn, CancellationToken ct)
     {
-        var u = _currentUser.Id; if (u is null) return Unauthorized();
-        return Ok(await _state.AddCheckInAsync(u.Value, id, checkIn, ct));
+        var userId = _currentUser.Id;
+        return userId is null
+            ? Unauthorized()
+            : (await _habits.AddCheckInAsync(userId.Value, id, checkIn, ct)).ToActionResult();
     }
 }

@@ -36,13 +36,34 @@ flutter pub get
 flutter run
 ```
 
-## الـ Backend (backend)
+## الـ Backend (backend) — Code First
+
+المشروع يتبع **Code First**: الكيانات (Entities) هي مصدر الحقيقة،
+والجداول تُنشأ/تُحدّث عبر EF Core Migrations.
 
 ```bash
 cd backend
-dotnet build
-dotnet run --project src/Ma3ak.Web
+# 1) توليد migration (بعد تغيير كيان)
+dotnet ef migrations add <Name> \
+  --project src/Ma3ak.Infrastructure/Ma3ak.Infrastructure.csproj \
+  --startup-project src/Ma3ak.Web/Ma3ak.Web.csproj \
+  --context AppDbContext
+
+# 2) تطبيق على Supabase
+dotnet ef database update \
+  --project src/Ma3ak.Infrastructure/Ma3ak.Infrastructure.csproj \
+  --startup-project src/Ma3ak.Web/Ma3ak.Web.csproj \
+  --context AppDbContext
+
+# 3) للـ Supabase-specific (RLS, triggers, storage, seed):
+#    شغّل database/schema.sql (idempotent) في SQL Editor
+
+# 4) لقاعدة بيانات موجودة (schema.sql) — علّم migration كـ baseline:
+#    شغّل database/baseline.sql في SQL Editor
 ```
+
+`dotnet build`
+`dotnet run --project src/Ma3ak.Web`
 
 ### متغيرات البيئة
 انسخ `backend/.env.example` إلى `backend/.env` وعبّئ:

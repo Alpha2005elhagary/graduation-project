@@ -123,6 +123,7 @@ public sealed class AppDbContext : DbContext
             e.ToTable("habit_proofs");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.HabitId).IsUnique();
+            e.HasOne<Habit>().WithMany().HasForeignKey(x => x.HabitId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Status).HasConversion(
                 v => v.ToString().ToLowerInvariant(),
                 v => Enum.Parse<ProofStatus>(v, true));
@@ -135,6 +136,7 @@ public sealed class AppDbContext : DbContext
         {
             e.ToTable("tasks");
             e.HasKey(x => x.Id);
+            e.Ignore(t => t.SubTasks);
             e.Property(x => x.Category).HasConversion(
                 v => v.ToString().ToLowerInvariant(),
                 v => Enum.Parse<TaskCategory>(v, true));
@@ -168,6 +170,7 @@ public sealed class AppDbContext : DbContext
             e.ToTable("habit_reminders");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.HabitId).IsUnique();
+            e.HasOne<Habit>().WithMany().HasForeignKey(x => x.HabitId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.PeakPeriod).HasConversion(
                 v => v.ToString().ToLowerInvariant(),
                 v => Enum.Parse<PeakPeriod>(v, true));
@@ -178,6 +181,7 @@ public sealed class AppDbContext : DbContext
         {
             e.ToTable("notifications");
             e.HasKey(x => x.Id);
+            e.HasOne<Habit>().WithMany().HasForeignKey(x => x.HabitId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.HabitType).HasConversion(
                 v => v == HabitType.Quit ? "quit" : "build",
                 v => v == "quit" ? HabitType.Quit : HabitType.Build);

@@ -24,6 +24,9 @@ public static class InfrastructureServiceExtensions
 
         services.AddScoped<IProfileRepository, ProfileRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<Ma3ak.Application.Features.State.IStateService, StateService>();
+        services.AddScoped<Ma3ak.Application.Features.Challenges.IChallengeService, ChallengeService>();
+        services.AddScoped<Ma3ak.Application.Features.Analytics.IAnalyticsService, AnalyticsService>();
 
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();

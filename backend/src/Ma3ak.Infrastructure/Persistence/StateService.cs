@@ -389,7 +389,7 @@ public sealed class StateService : IStateService
             UnitEn = habit.UnitEn,
             MotivationWhy = habit.MotivationWhy,
             Archived = habit.Archived,
-            ArchivedAt = habit.ArchivedAt is null ? null : DateTime.Parse(habit.ArchivedAt),
+            ArchivedAt = habit.ArchivedAt is null ? null : DateTimeOffset.Parse(habit.ArchivedAt),
             SortOrder = 0,
             CreatedAt = _clock.UtcNow,
             UpdatedAt = _clock.UtcNow,

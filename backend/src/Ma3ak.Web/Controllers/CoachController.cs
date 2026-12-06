@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Ma3ak.Web.Controllers;
+
+/// <summary>
+/// Rule-based coach endpoints. They answer with the exact shapes the web client
+/// expects, using only the data sent in the request (no external AI provider or key).
+/// </summary>
+[ApiController]
+[Route("api/coach")]
+[AllowAnonymous]
+public sealed class CoachController : ControllerBase
+{
+    public sealed record CoachHabit(
+        string? Name,
+        string? Type,
+        int? StreakDays,
+        string? LastMood,
+        string? LastCraving,
+        string? LastStatus);
+
+    public sealed record ChatMessage(string? Role, string? Content);
+
+    public sealed record InsightRequest(string? UserProfileText, List<CoachHabit>? Habits, string? Lang);
+
+    public sealed record ChatRequest(
+        List<ChatMessage>? Messages,
+        string? UserProfileText,
+        List<CoachHabit>? Habits,
+        string? UserName,
+        string? Lang);
+
+    public sealed record ReflectionItem(string? DateKey, string? Content, string? BedtimeMood);
+
+    public sealed record ReflectionSummaryRequest(
+        string? UserName,
+        string? Lang,
+        List<ReflectionItem>? Reflections,
+        List<CoachHabit>? Habits);
+
+    public sealed record WeeklyCheckIn(string? Outcome, string? Mood, string? Craving, string? Note);
+
+    public sealed record WeeklyHabit(
+        string? Name,
+        string? Type,
+        int? StreakDays,
+        int? GoalDays,
+        List<WeeklyCheckIn>? CheckIns);
+
+    public sealed record WeeklySummaryRequest(
+        string? UserName,
+        string? UserProfileText,
+        string? Lang,
+        List<WeeklyHabit>? Habits);
+
+    [HttpPost("insight")]
+    public IActionResult Insight([FromBody] InsightRequest request)
+    {
+        var ar = !IsEnglish(request.Lang);
+        var habits = request.Habits ?? new List<CoachHabit>();
+        var averageStreak = habits.Count == 0 ? 0 : habits.Average(h => h.StreakDays ?? 0);
+        var slipCount = habits.Count(h =>
+            string.Equals(h.LastStatus, "missed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(h.LastCraving, "high", StringComparison.OrdinalIgnoreCase));
+        var risk = habits.Count == 0
+            ? 55
+            : Math.Clamp((int)Math.Round(70 - averageStreak * 3 + slipCount * 8), 5, 95);
+
+        var strongest = habits.OrderByDescending(h => h.StreakDays ?? 0).FirstOrDefault();
+
+        string headline;
+        string recommendation;
+        if (habits.Count == 0)
+        {
+            headline = ar ? "لا توجد عادات نشطة بعد" : "No active habits yet";
+            recommendation = ar
+                ? "ابدأ بعادة واحدة صغيرة لمدة 21 يوماً، وسجّل تسجيلاً يومياً واحداً على الأقل."
+                : "Start with one small habit for 21 days and log at least one check-in daily.";
+        }
+        else if (risk >= 60)
+        {
+            headline = ar ? "احتمال التراجع مرتفع نسبياً" : "Relapse risk is elevated";
+            recommendation = ar
+                ? $"أقوى عادة عندك هي «{strongest?.Name}». ثبّت وقتاً ثابتاً لها يومياً وقلّل عدد العادات النشطة إلى عادتين."
+                : $"Your strongest habit is \"{strongest?.Name}\". Anchor it to a fixed daily time and keep at most two habits active.";
+        }
+        else
+        {
+            headline = ar ? "أنت على مسار ثابت" : "You are holding a steady path";
+            recommendation = ar
+                ? $"حافظ على سلسلة «{strongest?.Name}» ({strongest?.StreakDays ?? 0} يوم) وأضف تحدياً واحداً فقط هذا الأسبوع."
+                : $"Protect the \"{strongest?.Name}\" streak ({strongest?.StreakDays ?? 0} days) and add only one challenge this week.";
+        }
+
+        return Ok(new { riskPercent = risk, headline, recommendation });
+    }
+
+    [HttpPost("chat")]
+    public IActionResult Chat([FromBody] ChatRequest request)
+    {
+        var ar = !IsEnglish(request.Lang);
+        var habits = request.Habits ?? new List<CoachHabit>();
+        var last = (request.Messages ?? new List<ChatMessage>())
+            .LastOrDefault(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase))
+            ?.Content ?? string.Empty;
+        var name = string.IsNullOrWhiteSpace(request.UserName) ? (ar ? "صديقي" : "friend") : request.UserName!;
+        var best = habits.OrderByDescending(h => h.StreakDays ?? 0).FirstOrDefault();
+
+        var reply = BuildReply(last, habits, best, name, ar);
+        return Ok(new { reply });
+    }
+
+    [HttpPost("reflection-summary")]
+    public IActionResult ReflectionSummary([FromBody] ReflectionSummaryRequest request)
+    {
+        var ar = !IsEnglish(request.Lang);
+        var reflections = (request.Reflections ?? new List<ReflectionItem>())
+            .Where(r => !string.IsNullOrWhiteSpace(r.Content))
+            .ToList();
+
+        if (reflections.Count == 0)
+        {
+            return Ok(new
+            {
+                trendDirection = "flat",
+                headline = ar ? "لا توجد تأملات كافية بعد" : "Not enough reflections yet",
+                summaryParagraph = ar
+                    ? "اكتب تأملاً واحداً كل ليلة لمدة أسبوع، وسنعطيك قراءة أوضح لمزاجك واتجاهه."
+                    : "Write one reflection each night for a week and you will get a clearer read on your mood.",
+                themes = Array.Empty<string>(),
+                coachNote = ar ? "البداية تكفي." : "Starting is enough.",
+            });
+        }
+
+        var lowMood = reflections.Count(r =>
+            string.Equals(r.BedtimeMood, "low", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.BedtimeMood, "bad", StringComparison.OrdinalIgnoreCase));
+        var trend = lowMood * 2 >= reflections.Count ? "down" : lowMood == 0 ? "up" : "flat";
+
+        var headline = trend switch
+        {
+            "up" => ar ? "مزاجك في تحسّن هذا الأسبوع" : "Your mood is lifting this week",
+            "down" => ar ? "أسبوع ثقيل يحتاج تخفيفاً" : "A heavy week that needs lightening",
+            _ => ar ? "مزاج متذبذب لكنه مستقر نسبياً" : "Mixed but broadly steady mood",
+        };
+        var summary = ar
+            ? $"سجّلت {reflections.Count} تأملاً، منها {lowMood} بمزاج منخفض. " +
+              "أكثر ما يساعد الآن هو تثبيت وقت نوم واحد وتأمل قصير قبل النوم بدل مراجعة اليوم كله."
+            : $"You logged {reflections.Count} reflections, {lowMood} of them with a low mood. " +
+              "What helps most now is a fixed bedtime and a short pre-sleep note instead of reviewing the whole day.";
+
+        return Ok(new
+        {
+            trendDirection = trend,
+            headline,
+            summaryParagraph = summary,
+            themes = new[] { ar ? "النوم" : "sleep", ar ? "الطاقة" : "energy" },
+            coachNote = ar ? "تأمل واحد مخلص أفضل من ثلاثة متسرعة." : "One honest note beats three rushed ones.",
+        });
+    }
+
+    [HttpPost("weekly-summary")]
+    public IActionResult WeeklySummary([FromBody] WeeklySummaryRequest request)
+    {
+        var ar = !IsEnglish(request.Lang);
+        var habits = request.Habits ?? new List<WeeklyHabit>();
+        var checkIns = habits.SelectMany(h => h.CheckIns ?? new List<WeeklyCheckIn>()).ToList();
+        var done = checkIns.Count(c => string.Equals(c.Outcome, "done", StringComparison.OrdinalIgnoreCase));
+        var missed = checkIns.Count(c => string.Equals(c.Outcome, "missed", StringComparison.OrdinalIgnoreCase));
+        var cravings = checkIns.Count(c => string.Equals(c.Craving, "high", StringComparison.OrdinalIgnoreCase));
+        var best = habits.OrderByDescending(h => h.StreakDays ?? 0).FirstOrDefault();
+
+        var keyTrend = done + missed == 0
+            ? (ar ? "لا توجد تسجيلات بعد" : "No check-ins yet")
+            : done >= missed
+                ? (ar ? "التزام أعلى من التعثر" : "Consistency ahead of slips")
+                : (ar ? "تعثر أكثر من الالتزام" : "Slips ahead of consistency");
+
+        var overview = ar
+            ? $"أكملت {done} تسجيلاً وتغيّبت عن {missed}. " +
+              (best is null ? "لا توجد عادة واضحة بعد." : $"أقوى سلسلة كانت «{best.Name}» بـ {best.StreakDays ?? 0} يوم.")
+            : $"You completed {done} check-ins and missed {missed}. " +
+              (best is null ? "No clear habit yet." : $"Your strongest streak was \"{best.Name}\" at {best.StreakDays ?? 0} days.");
+
+        var cravingText = cravings == 0
+            ? (ar ? "لم تسجّل اشتياقاً مرتفعاً هذا الأسبوع، وهذا مؤشر جيد." : "No high cravings logged this week, which is a good sign.")
+            : (ar ? $"سجّلت اشتياقاً مرتفعاً {cravings} مرة؛ اربط هذه اللحظات ببديل جاهز مسبقاً." : $"You logged high cravings {cravings} times; pre-plan a replacement for those moments.");
+
+        var focus = ar
+            ? "الأسبوع القادم: عادة واحدة فقط + تسجيل يومي قبل النوم."
+            : "Next week: one habit only + a nightly check-in.";
+
+        return Ok(new
+        {
+            keyTrendLabel = keyTrend,
+            overviewParagraph = overview,
+            cravingTrendParagraph = cravingText,
+            nextWeekFocus = focus,
+        });
+    }
+
+    private static bool IsEnglish(string? lang) =>
+        string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+
+    private static string BuildReply(
+        string userText,
+        List<CoachHabit> habits,
+        CoachHabit? best,
+        string name,
+        bool ar)
+    {
+        var text = userText.ToLowerInvariant();
+        var habitLine = best is null
+            ? (ar ? "لسه مفيش عادة نشطة مسجلة عندك." : "You have no active habit logged yet.")
+            : (ar
+                ? $"أطول سلسلة عندك الآن «{best.Name}» بـ {best.StreakDays ?? 0} يوم."
+                : $"Your longest running habit is \"{best.Name}\" at {best.StreakDays ?? 0} days.");
+
+        if (text.Contains("تعب") || text.Contains("مرهق") || text.Contains("tired") || text.Contains("exhaust"))
+        {
+            return ar
+                ? $"{name}، التعب إشارة لتخفيف الحمل مش للاستسلام. {habitLine} جرّب نسخة مصغّرة من العادة اليوم (٥ دقائق) واحسبها نجاح."
+                : $"{name}, tiredness is a cue to shrink the load, not to quit. {habitLine} Do a 5-minute version today and count it as a win.";
+        }
+
+        if (text.Contains("قلق") || text.Contains("توتر") || text.Contains("anxious") || text.Contains("stress"))
+        {
+            return ar
+                ? $"{name}، خد نفسين عميقين قبل ما تفتح أي حاجة. {habitLine} اكتب في سطر واحد أكبر مصدر توتر الآن، وحدد خطوة صغيرة عليه."
+                : $"{name}, take two slow breaths before opening anything. {habitLine} Write the single biggest stressor in one line, then pick one small step.";
+        }
+
+        if (text.Contains("نوم") || text.Contains("sleep"))
+        {
+            return ar
+                ? $"{name}، النوم هو الأساس. {habitLine} حدد وقت نوم ثابت وابعد الشاشة قبلها بـ ٣٠ دقيقة، والتأمل الليلي هيخليك أهدى."
+                : $"{name}, sleep is the foundation. {habitLine} Fix a bedtime and put the screen away 30 minutes before it; the nightly reflection helps too.";
+        }
+
+        if (text.Contains("مذاكرة") || text.Contains("study") || text.Contains("تركيز") || text.Contains("focus"))
+        {
+            return ar
+                ? $"{name}، ابدأ بجلسة ٢٥ دقيقة بدون هاتف. {habitLine} بعد الجلسة سجّل مزاجك، ده هيبني صورة أوضح لتركيزك."
+                : $"{name}, start a 25-minute phone-free block. {habitLine} Log your mood afterwards so your focus pattern becomes visible.";
+        }
+
+        return ar
+            ? $"{name}، سمعتك. {habitLine} اختار خطوة واحدة صغيرة النهارده وابدأ بيها، والتسجيل اليومي هو اللي هيبني الفرق."
+            : $"{name}, I hear you. {habitLine} Pick one small step today and start there; the daily check-in is what compounds.";
+    }
+}

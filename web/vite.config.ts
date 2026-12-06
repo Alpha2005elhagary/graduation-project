@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Served by the .NET backend under /app/ in production builds.
+    base: "/app/",
     plugins: [
       react(),
       tailwindcss(),

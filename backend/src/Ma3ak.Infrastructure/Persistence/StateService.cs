@@ -73,12 +73,14 @@ public sealed class StateService : IStateService
         try
         {
             await UpsertProfileAsync(userId, state, ct);
-            await ReplaceHabitsAsync(userId, state.Habits, ct);
+            var habitIdMap = new Dictionary<string, Guid>(StringComparer.Ordinal);
+            var habitIds = new HashSet<Guid>();
+            await ReplaceHabitsAsync(userId, state.Habits, habitIdMap, habitIds, ct);
             await ReplaceTasksAsync(userId, state.Tasks, ct);
-            await ReplaceProofsAsync(userId, state.HabitProofs, ct);
+            await ReplaceProofsAsync(userId, state.HabitProofs, habitIdMap, habitIds, ct);
             await UpsertInsightAsync(userId, state.Insight, ct);
             await ReplaceMessagesAsync(userId, state.Messages, ct);
-            await UpsertNotificationSettingsAsync(userId, state.NotificationSettings, ct);
+            await UpsertNotificationSettingsAsync(userId, state.NotificationSettings, habitIdMap, habitIds, ct);
             await UpsertBedtimeAsync(userId, state.BedtimeSettings, ct);
             await ReplaceNotificationsAsync(userId, state.Notifications, ct);
             await ReplaceTriggeredKeysAsync(userId, state.TriggeredKeys, ct);
@@ -120,7 +122,33 @@ public sealed class StateService : IStateService
         profile.UpdatedAt = _clock.UtcNow;
     }
 
-    private async Task ReplaceHabitsAsync(Guid userId, List<HabitDto> habits, CancellationToken ct)
+    private static Guid ResolveId(string? clientId, Dictionary<string, Guid> map)
+    {
+        if (Guid.TryParse(clientId, out var parsed))
+        {
+            return parsed;
+        }
+
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            return Guid.NewGuid();
+        }
+
+        if (!map.TryGetValue(clientId, out var mapped))
+        {
+            mapped = Guid.NewGuid();
+            map[clientId] = mapped;
+        }
+
+        return mapped;
+    }
+
+    private async Task ReplaceHabitsAsync(
+        Guid userId,
+        List<HabitDto> habits,
+        Dictionary<string, Guid> habitIdMap,
+        HashSet<Guid> habitIds,
+        CancellationToken ct)
     {
         var old = await _db.Habits.Where(h => h.UserId == userId).ToListAsync(ct);
         _db.Habits.RemoveRange(old);
@@ -130,7 +158,7 @@ public sealed class StateService : IStateService
         {
             var habit = new Habit
             {
-                Id = Guid.TryParse(h.Id, out var hid) ? hid : Guid.NewGuid(),
+                Id = ResolveId(h.Id, habitIdMap),
                 UserId = userId,
                 NameAr = h.NameAr,
                 NameEn = h.NameEn,
@@ -148,6 +176,7 @@ public sealed class StateService : IStateService
                 UpdatedAt = _clock.UtcNow,
             };
             _db.Habits.Add(habit);
+            habitIds.Add(habit.Id);
 
             foreach (var c in h.CheckIns)
             {
@@ -207,7 +236,12 @@ public sealed class StateService : IStateService
         }
     }
 
-    private async Task ReplaceProofsAsync(Guid userId, List<HabitProofRecordDto> proofs, CancellationToken ct)
+    private async Task ReplaceProofsAsync(
+        Guid userId,
+        List<HabitProofRecordDto> proofs,
+        Dictionary<string, Guid> habitIdMap,
+        HashSet<Guid> habitIds,
+        CancellationToken ct)
     {
         var old = await _db.HabitProofs.Where(p => p.UserId == userId).ToListAsync(ct);
         _db.HabitProofs.RemoveRange(old);
@@ -215,10 +249,22 @@ public sealed class StateService : IStateService
 
         foreach (var p in proofs)
         {
+            // Skip proofs that point at a habit the client no longer sends, otherwise
+            // the insert would break the habit_proofs_habit_id_fkey constraint.
+            var proofHabitId = Guid.TryParse(p.HabitId, out var parsedHabitId)
+                ? parsedHabitId
+                : habitIdMap.TryGetValue(p.HabitId ?? string.Empty, out var mapped)
+                    ? mapped
+                    : Guid.Empty;
+            if (!habitIds.Contains(proofHabitId))
+            {
+                continue;
+            }
+
             _db.HabitProofs.Add(new HabitProof
             {
                 Id = Guid.NewGuid(),
-                HabitId = Guid.TryParse(p.HabitId, out var hid) ? hid : Guid.NewGuid(),
+                HabitId = proofHabitId,
                 UserId = userId,
                 Status = StateMappers.ParseProofStatus(p.Status),
                 ImagePath = p.ImageDataUrl,
@@ -267,7 +313,12 @@ public sealed class StateService : IStateService
         }
     }
 
-    private async Task UpsertNotificationSettingsAsync(Guid userId, NotificationSettingsDto settings, CancellationToken ct)
+    private async Task UpsertNotificationSettingsAsync(
+        Guid userId,
+        NotificationSettingsDto settings,
+        Dictionary<string, Guid> habitIdMap,
+        HashSet<Guid> habitIds,
+        CancellationToken ct)
     {
         var ns = await _db.NotificationSettings.FirstOrDefaultAsync(s => s.UserId == userId, ct);
         if (ns is null)
@@ -287,10 +338,21 @@ public sealed class StateService : IStateService
 
         foreach (var r in settings.Reminders)
         {
+            // Skip reminders for habits the client no longer sends (avoids FK failures).
+            var reminderHabitId = Guid.TryParse(r.HabitId, out var parsedReminderHabitId)
+                ? parsedReminderHabitId
+                : habitIdMap.TryGetValue(r.HabitId ?? string.Empty, out var mappedReminderHabitId)
+                    ? mappedReminderHabitId
+                    : Guid.Empty;
+            if (!habitIds.Contains(reminderHabitId))
+            {
+                continue;
+            }
+
             _db.HabitReminders.Add(new HabitReminder
             {
                 Id = Guid.NewGuid(),
-                HabitId = Guid.TryParse(r.HabitId, out var rid) ? rid : Guid.NewGuid(),
+                HabitId = reminderHabitId,
                 UserId = userId,
                 Enabled = r.Enabled,
                 PeakPeriod = Enum.Parse<Ma3ak.Domain.Enums.PeakPeriod>(r.PeakPeriod, true),

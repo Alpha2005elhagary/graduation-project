@@ -428,6 +428,12 @@ export default function App() {
   const [focusHistory, setFocusHistory] = useState<FocusSessionRecord[]>(
     initial.focusHistory
   );
+  const [backendStatus, setBackendStatus] = useState<
+    "off" | "connecting" | "on" | "error"
+  >("off");
+  const backendHydratedRef = useRef(false);
+  const backendTokenRef = useRef<string | null>(null);
+  const backendSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeToast, setActiveToast] = useState<SmartNotification | null>(null);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
   const [preselectedHabitId, setPreselectedHabitId] = useState<string | null>(null);
@@ -538,10 +544,71 @@ export default function App() {
     }
   }, [lang, theme, bedtimeWarmActive]);
 
+  // Hydrate from the Ma3ak backend when an API token is provided (?token=, the
+  // auth test page, or a previous session). Falls back to local demo data.
+  useEffect(() => {
+    const fromQuery = new URLSearchParams(window.location.search).get("token");
+    const token =
+      fromQuery ||
+      localStorage.getItem("ma3ak_test_token") ||
+      sessionStorage.getItem("ma3ak_api_token");
+
+    if (!token) {
+      setBackendStatus("off");
+      return;
+    }
+
+    backendTokenRef.current = token;
+    sessionStorage.setItem("ma3ak_api_token", token);
+    setBackendStatus("connecting");
+
+    let cancelled = false;
+    fetch("/api/state", { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => {
+        if (res.status === 401) throw new Error("unauthorized");
+        if (!res.ok) throw new Error(`http ${res.status}`);
+        return res.json() as Promise<PersistedState>;
+      })
+      .then((state) => {
+        if (cancelled) return;
+        setScreen(state.screen ?? ScreenId.DASHBOARD);
+        setLang(state.lang ?? "ar");
+        setTheme(state.theme ?? "light");
+        setUserFirstName(state.userFirstName ?? "");
+        setUserLastName(state.userLastName ?? "");
+        setUserEmail(state.userEmail ?? "");
+        setUserAvatar(state.userAvatar ?? null);
+        setUserProfileText(state.userProfileText ?? "");
+        setHabits(state.habits ?? []);
+        setTasks(state.tasks ?? []);
+        setHabitProofs(state.habitProofs ?? []);
+        setInsight(state.insight ?? INITIAL_INSIGHT);
+        setMessages(state.messages ?? []);
+        setNotificationSettings(state.notificationSettings ?? INITIAL_NOTIFICATION_SETTINGS);
+        setBedtimeSettings(state.bedtimeSettings ?? INITIAL_BEDTIME_SETTINGS);
+        setNotifications(state.notifications ?? []);
+        setTriggeredKeys(state.triggeredKeys ?? []);
+        setSnoozedUntil(state.snoozedUntil ?? {});
+        setJoinedChallengeIds(state.joinedChallengeIds ?? []);
+        setReflections(state.reflections ?? []);
+        setFocusHistory(state.focusHistory ?? []);
+        backendHydratedRef.current = true;
+        setBackendStatus("on");
+      })
+      .catch(() => {
+        if (!cancelled) setBackendStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Persist app state
   useEffect(() => {
+    let payload: PersistedState | null = null;
     try {
-      const payload: PersistedState = {
+      payload = {
         screen,
         lang,
         theme,
@@ -568,6 +635,22 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota errors
+    }
+
+    // When connected to the backend, push changes (debounced) so the server is
+    // the source of truth. skips the initial render until hydration completes.
+    if (payload && backendTokenRef.current && backendHydratedRef.current) {
+      if (backendSaveTimerRef.current) clearTimeout(backendSaveTimerRef.current);
+      backendSaveTimerRef.current = setTimeout(() => {
+        fetch("/api/state", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${backendTokenRef.current}`,
+          },
+          body: JSON.stringify(payload),
+        }).catch(() => setBackendStatus("error"));
+      }, 500);
     }
   }, [
     screen,
@@ -1551,6 +1634,24 @@ export default function App() {
   return (
     <>
       {screenView}
+      {backendStatus !== "off" && (
+        <div
+          data-testid="backend-status"
+          className={`fixed bottom-3 left-3 z-[70] rounded-full px-3 py-1 text-xs font-semibold shadow ${
+            backendStatus === "on"
+              ? "bg-emerald-600 text-white"
+              : backendStatus === "connecting"
+              ? "bg-amber-500 text-white"
+              : "bg-red-600 text-white"
+          }`}
+        >
+          {backendStatus === "on"
+            ? "متصل بالسيرفر"
+            : backendStatus === "connecting"
+            ? "جارٍ الاتصال…"
+            : "فشل الاتصال — أعد تسجيل الدخول"}
+        </div>
+      )}
       {themeCrossFade && (
         <div
           key={themeCrossFade.key}

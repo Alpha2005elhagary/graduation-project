@@ -15,6 +15,7 @@
     "@google/genai": "^3.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
+    "agentmail": "^0.5.54",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
@@ -25,6 +26,7 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "recharts": "^3.10.1",
+    "svix": "^2.11.2",
     "vite": "^8.3.0"
   },
   "devDependencies": {

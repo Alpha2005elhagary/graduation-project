@@ -4,6 +4,13 @@ import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, Type } from "@google/genai";
+import {
+  getAgentInbox,
+  handleAgentMailEvent,
+  isAgentMailConfigured,
+  sendAgentMail,
+  verifyAgentMailWebhook,
+} from "./agentmail";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,6 +102,29 @@ interface HabitSummary {
 
 async function startServer() {
   const app = express();
+
+  // AgentMail posts signed events here. Registering it before the JSON parser
+  // keeps the raw body intact so the Svix signature can be verified.
+  app.post("/api/agent/email/webhook", express.raw({ type: "application/json" }), (req, res) => {
+    let event;
+    try {
+      event = verifyAgentMailWebhook(req.body, req.headers);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Invalid AgentMail webhook";
+      console.error("AgentMail webhook rejected:", message);
+      res.status(400).send();
+      return;
+    }
+
+    res.status(204).send();
+    void handleAgentMailEvent(event).catch((error: unknown) => {
+      console.error(
+        "AgentMail webhook handling failed:",
+        error instanceof Error ? error.message : error
+      );
+    });
+  });
+
   app.use(express.json({ limit: "15mb" }));
 
   app.post("/api/auth/register", (req, res) => {
@@ -371,6 +401,66 @@ async function startServer() {
     passwordResetChallenges.delete(email);
 
     res.json({ ok: true });
+  });
+
+  // AgentMail gives the AI coach its own inbox for email follow-ups.
+  app.get("/api/agent/email/inbox", async (_req, res) => {
+    try {
+      const inbox = await getAgentInbox();
+      res.json({ configured: true, inboxId: inbox.inboxId, email: inbox.email });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Unknown AgentMail error";
+      console.error("AgentMail inbox error:", message);
+      res.status(503).json({ configured: isAgentMailConfigured(), error: message });
+    }
+  });
+
+  app.post("/api/agent/email/send", async (req, res) => {
+    const {
+      to,
+      subject,
+      text,
+      html,
+      replyToMessageId,
+      lang = "ar",
+    } = req.body as {
+      to?: string | string[];
+      subject?: string;
+      text?: string;
+      html?: string;
+      replyToMessageId?: string;
+      lang?: "ar" | "en";
+    };
+
+    if (typeof text !== "string" || !text.trim()) {
+      res.status(400).json({
+        error: lang === "ar" ? "نص الرسالة مطلوب." : "Message text is required.",
+      });
+      return;
+    }
+
+    if (!replyToMessageId && !to) {
+      res.status(400).json({
+        error: lang === "ar" ? "بريد المستلم مطلوب." : "A recipient address is required.",
+      });
+      return;
+    }
+
+    try {
+      const sent = await sendAgentMail({
+        to,
+        subject: typeof subject === "string" ? subject.trim() : undefined,
+        text: text.trim(),
+        html,
+        replyToMessageId,
+      });
+
+      res.json({ ok: true, ...sent });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Unknown AgentMail error";
+      console.error("AgentMail send error:", message);
+      res.status(502).json({ error: message });
+    }
   });
 
   app.post("/api/coach/chat", async (req, res) => {

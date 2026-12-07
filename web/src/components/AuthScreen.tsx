@@ -18,6 +18,21 @@ import { TRANSLATIONS } from "../i18n";
 import { Logo } from "./Logo";
 import { startGoogleSignIn, takeOAuthError } from "../supabaseAuth";
 
+// Accepts Arabic-Indic (٠-٩) and Persian (۰-۹) digits for OTP codes.
+const normalizeOtpDigits = (value: string) =>
+  value
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+
+// Mirrors the API/Supabase policy: 8+ chars with lowercase, uppercase, a digit
+// and a symbol.
+const isStrongPassword = (value: string) =>
+  value.length >= 8 &&
+  /[a-z]/.test(value) &&
+  /[A-Z]/.test(value) &&
+  /\d/.test(value) &&
+  /[^A-Za-z0-9\s]/.test(value);
+
 interface AuthScreenProps {
   lang: Language;
   theme: ThemeMode;
@@ -102,8 +117,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         );
         return;
       }
-      if (password.length < 6) {
-        setErrorMsg(t.auth.passwordMinError);
+      if (!isStrongPassword(password)) {
+        setErrorMsg(t.auth.passwordPolicyError);
         return;
       }
 
@@ -254,8 +269,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (submitting) return;
     resetFeedback();
 
-    if (newPassword.length < 6) {
-      setErrorMsg(t.auth.passwordMinError);
+    if (!isStrongPassword(newPassword)) {
+      setErrorMsg(t.auth.passwordPolicyError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -270,7 +285,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: email.trim(),
-          otp: otp.trim(),
+          otp: normalizeOtpDigits(otp).trim(),
           newPassword,
           lang,
         }),

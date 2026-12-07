@@ -31,11 +31,13 @@ public sealed class SupabaseAuthService : IAuthService
             return Result<AuthSessionDto>.Failure("auth.not_configured", "Supabase auth is not configured.");
         }
 
+        var normalizedEmail = NormalizeEmail(request.Email);
+
         using var message = new HttpRequestMessage(
             HttpMethod.Post,
             $"{_options.Url.TrimEnd('/')}/auth/v1/token?grant_type=password")
         {
-            Content = JsonContent.Create(new { email = request.Email, password = request.Password }),
+            Content = JsonContent.Create(new { email = normalizedEmail, password = request.Password }),
         };
         AddServiceHeaders(message);
 
@@ -61,7 +63,7 @@ public sealed class SupabaseAuthService : IAuthService
         var expiresIn = root.TryGetProperty("expires_in", out var ei) && ei.TryGetInt32(out var e) ? e : 3600;
 
         var userId = string.Empty;
-        var email = request.Email;
+        var email = normalizedEmail;
         string? firstName = null;
         string? lastName = null;
         if (root.TryGetProperty("user", out var user))
@@ -83,10 +85,19 @@ public sealed class SupabaseAuthService : IAuthService
             return Result<AuthSessionDto>.Failure("auth.invalid", "Email and password are required.");
         }
 
+        var arabic = !string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase);
+        var policyError = PasswordPolicy.Validate(request.Password, arabic);
+        if (policyError is not null)
+        {
+            return Result<AuthSessionDto>.Failure("auth.weak_password", policyError);
+        }
+
         if (string.IsNullOrWhiteSpace(_options.Url) || string.IsNullOrWhiteSpace(_options.ServiceRoleKey))
         {
             return Result<AuthSessionDto>.Failure("auth.not_configured", "Supabase auth is not configured.");
         }
+
+        var normalizedEmail = NormalizeEmail(request.Email);
 
         using var message = new HttpRequestMessage(
             HttpMethod.Post,
@@ -94,7 +105,7 @@ public sealed class SupabaseAuthService : IAuthService
         {
             Content = JsonContent.Create(new
             {
-                email = request.Email,
+                email = normalizedEmail,
                 password = request.Password,
                 email_confirm = true,
                 user_metadata = new
@@ -115,7 +126,7 @@ public sealed class SupabaseAuthService : IAuthService
         }
 
         // Sign the new account in right away so the client gets a usable token.
-        var session = await LoginAsync(new LoginRequest(request.Email, request.Password), ct);
+        var session = await LoginAsync(new LoginRequest(normalizedEmail, request.Password), ct);
         if (!session.IsSuccess)
         {
             return session;
@@ -146,6 +157,8 @@ public sealed class SupabaseAuthService : IAuthService
         {
             return Result<AuthUserDto>.Failure("auth.not_configured", "Supabase auth is not configured.");
         }
+
+        email = NormalizeEmail(email);
 
         using var message = new HttpRequestMessage(
             HttpMethod.Get,
@@ -181,11 +194,18 @@ public sealed class SupabaseAuthService : IAuthService
         return Result<AuthUserDto>.Failure("auth.user_not_found", "No account uses this email.");
     }
 
-    public async Task<Result<bool>> UpdatePasswordAsync(string email, string newPassword, CancellationToken ct = default)
+    public async Task<Result<bool>> UpdatePasswordAsync(
+        string email,
+        string newPassword,
+        string? lang = null,
+        CancellationToken ct = default)
     {
-        if (newPassword.Length < 6)
+        email = NormalizeEmail(email);
+        var arabic = !string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+        var policyError = PasswordPolicy.Validate(newPassword, arabic);
+        if (policyError is not null)
         {
-            return Result<bool>.Failure("auth.weak_password", "Password must be at least 6 characters.");
+            return Result<bool>.Failure("auth.weak_password", policyError);
         }
 
         var found = await FindUserByEmailAsync(email, ct);
@@ -213,6 +233,8 @@ public sealed class SupabaseAuthService : IAuthService
 
         return Result<bool>.Success(true);
     }
+
+    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
     private static void ReadNames(JsonElement user, out string? firstName, out string? lastName)
     {

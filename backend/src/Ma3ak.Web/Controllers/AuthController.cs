@@ -122,17 +122,21 @@ public sealed class AuthController : ControllerBase
             return BadRequest(new { ok = false, error = "البريد الإلكتروني وكود التحقق مطلوبان." });
         }
 
-        if (request.NewPassword.Length < 6)
+        var arabic = !string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase);
+        var passwordError = PasswordPolicy.Validate(request.NewPassword, arabic);
+        if (passwordError is not null)
         {
-            return BadRequest(new { ok = false, error = "كلمة المرور يجب ألا تقل عن 6 أحرف." });
+            return BadRequest(new { ok = false, error = passwordError });
         }
 
-        if (!_codes.Validate(request.Email.Trim(), request.Otp.Trim()))
+        var otp = PasswordPolicy.NormalizeDigits(request.Otp).Trim();
+        if (!_codes.Validate(request.Email.Trim(), otp))
         {
             return BadRequest(new { ok = false, error = "كود التحقق غير صحيح أو منتهي الصلاحية." });
         }
 
-        var updated = await _auth.UpdatePasswordAsync(request.Email.Trim(), request.NewPassword, ct);
+        var updated = await _auth.UpdatePasswordAsync(
+            request.Email.Trim(), request.NewPassword, request.Lang, ct);
         if (!updated.IsSuccess)
         {
             return BadRequest(new

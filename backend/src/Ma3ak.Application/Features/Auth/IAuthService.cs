@@ -15,5 +15,9 @@ public interface IAuthService
 
     Task<Result<AuthUserDto>> FindUserByEmailAsync(string email, CancellationToken ct = default);
 
-    Task<Result<bool>> UpdatePasswordAsync(string email, string newPassword, CancellationToken ct = default);
+    Task<Result<bool>> UpdatePasswordAsync(
+        string email,
+        string newPassword,
+        string? lang = null,
+        CancellationToken ct = default);
 }

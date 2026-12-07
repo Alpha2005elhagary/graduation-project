@@ -11,6 +11,9 @@ public interface IResetCodeStore
     /// <summary>Creates (or replaces) a 6-digit code for the email and returns it.</summary>
     string Issue(string email);
 
-    /// <summary>Checks a code and consumes it on success.</summary>
+    /// <summary>Checks a code without using it up, so a failed password save can be retried.</summary>
     bool Validate(string email, string code);
+
+    /// <summary>Drops the code once the password was actually changed.</summary>
+    void Consume(string email);
 }

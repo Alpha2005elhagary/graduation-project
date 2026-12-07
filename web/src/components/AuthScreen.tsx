@@ -18,12 +18,6 @@ import { TRANSLATIONS } from "../i18n";
 import { Logo } from "./Logo";
 import { startGoogleSignIn, takeOAuthError } from "../supabaseAuth";
 
-// Accepts Arabic-Indic (٠-٩) and Persian (۰-۹) digits for OTP codes.
-const normalizeOtpDigits = (value: string) =>
-  value
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
-
 // Mirrors the API/Supabase policy: 8+ chars with lowercase, uppercase, a digit
 // and a symbol.
 const isStrongPassword = (value: string) =>
@@ -285,7 +279,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: email.trim(),
-          otp: normalizeOtpDigits(otp).trim(),
+          otp: otp.trim(),
           newPassword,
           lang,
         }),

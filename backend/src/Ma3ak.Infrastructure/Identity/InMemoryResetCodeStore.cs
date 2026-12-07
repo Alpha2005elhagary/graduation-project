@@ -45,7 +45,8 @@ public sealed class InMemoryResetCodeStore : IResetCodeStore
             return false;
         }
 
-        _entries.TryRemove(key, out _);
         return true;
     }
+
+    public void Consume(string email) => _entries.TryRemove(email.Trim(), out _);
 }

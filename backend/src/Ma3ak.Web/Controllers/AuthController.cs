@@ -53,8 +53,8 @@ public sealed class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// يرسل كود تحقق من 6 أرقام لإعادة تعيين كلمة المرور. في بيئة التطوير
-    /// يُعاد الكود في الاستجابة (previewOtp) لأن المشروع لا يستخدم SMTP بعد.
+    /// يرسل كود تحقق من 6 أرقام لإعادة تعيين كلمة المرور عبر SMTP. لو SMTP
+    /// غير مضبوط (أو في التطوير) يُعاد الكود في الاستجابة كـ previewOtp.
     /// </summary>
     [HttpPost("forgot-password")]
     [AllowAnonymous]
@@ -77,28 +77,10 @@ public sealed class AuthController : ControllerBase
         var code = _codes.Issue(email);
         var arabic = !string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase);
 
-        var html = arabic
-            ? $"""
-              <div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.9">
-                <h2>إعادة تعيين كلمة المرور</h2>
-                <p>كود التحقق الخاص بك في تطبيق معاك هو:</p>
-                <p style="font-size:30px;letter-spacing:8px;font-weight:bold">{code}</p>
-                <p>الكود صالح لمدة 10 دقائق. لو مش انت اللي طلبته تجاهل الرسالة.</p>
-              </div>
-              """
-            : $"""
-              <div style="font-family:Arial,sans-serif;line-height:1.7">
-                <h2>Reset your password</h2>
-                <p>Your MA3AK verification code is:</p>
-                <p style="font-size:30px;letter-spacing:8px;font-weight:bold">{code}</p>
-                <p>This code expires in 10 minutes. Ignore this email if you did not request it.</p>
-              </div>
-              """;
-
         var sent = await _email.SendAsync(
             email,
             arabic ? "كود إعادة تعيين كلمة المرور — معاك" : "Your MA3AK password reset code",
-            html,
+            BuildResetEmail(code, arabic),
             ct);
 
         return Ok(new
@@ -122,13 +104,6 @@ public sealed class AuthController : ControllerBase
             return BadRequest(new { ok = false, error = "البريد الإلكتروني وكود التحقق مطلوبان." });
         }
 
-        var arabic = !string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase);
-        var passwordError = PasswordPolicy.Validate(request.NewPassword, arabic);
-        if (passwordError is not null)
-        {
-            return BadRequest(new { ok = false, error = passwordError });
-        }
-
         var otp = PasswordPolicy.NormalizeDigits(request.Otp).Trim();
         if (!_codes.Validate(request.Email.Trim(), otp))
         {
@@ -146,6 +121,7 @@ public sealed class AuthController : ControllerBase
             });
         }
 
+        _codes.Consume(request.Email.Trim());
         return Ok(new { ok = true });
     }
 
@@ -161,4 +137,22 @@ public sealed class AuthController : ControllerBase
             email = _currentUser.Email,
         });
     }
+
+    private static string BuildResetEmail(string code, bool arabic) => arabic
+        ? $"""
+          <div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.9">
+            <h2>إعادة تعيين كلمة المرور</h2>
+            <p>كود التحقق الخاص بك في تطبيق معاك هو:</p>
+            <p style="font-size:30px;letter-spacing:8px;font-weight:bold">{code}</p>
+            <p>الكود صالح لمدة 10 دقائق. لو مش انت اللي طلبته تجاهل الرسالة.</p>
+          </div>
+          """
+        : $"""
+          <div style="font-family:Arial,sans-serif;line-height:1.7">
+            <h2>Reset your password</h2>
+            <p>Your MA3AK verification code is:</p>
+            <p style="font-size:30px;letter-spacing:8px;font-weight:bold">{code}</p>
+            <p>This code expires in 10 minutes. Ignore this email if you did not request it.</p>
+          </div>
+          """;
 }

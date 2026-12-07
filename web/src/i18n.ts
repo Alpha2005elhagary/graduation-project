@@ -50,7 +50,6 @@ export const TRANSLATIONS = {
       backToLogin: "العودة لتسجيل الدخول",
       resetSuccessNotice: "تم تعيين كلمة المرور الجديدة بنجاح! يمكنك تسجيل الدخول الآن.",
       passwordMismatchError: "كلمتا المرور غير متطابقتين.",
-      passwordMinError: "كلمة المرور يجب أن لا تقل عن 6 أحرف.",
       passwordPolicyError:
         "كلمة المرور لازم تكون 8 أحرف على الأقل، وفيها حرف كبير (A-Z) وحرف صغير (a-z) ورقم ورمز زي @ أو # أو !.",
       passwordPolicyHint:
@@ -809,7 +808,6 @@ export const TRANSLATIONS = {
       backToLogin: "Back to Sign In",
       resetSuccessNotice: "Password updated successfully! You can sign in now.",
       passwordMismatchError: "Passwords do not match.",
-      passwordMinError: "Password must be at least 6 characters.",
       passwordPolicyError:
         "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a symbol such as ! or #.",
       passwordPolicyHint:

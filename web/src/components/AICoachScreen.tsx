@@ -222,7 +222,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
 
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = lang === "ar" ? "ar-EG" : "en-US";
+        utterance.lang = lang === "ar" ? "ar" : "en-US";
         const voiceList =
           voicesRef.current.length > 0
             ? voicesRef.current
@@ -284,8 +284,8 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
           role: "assistant",
           content: data.reply,
           timestamp: new Date().toLocaleTimeString(
-            lang === "ar" ? "ar-EG" : "en-US",
-            { hour: "2-digit", minute: "2-digit" }
+            lang === "ar" ? "ar" : "en-US",
+            { hour: "2-digit", minute: "2-digit", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
           ),
         };
         onAddMessage(aiMsg);
@@ -313,7 +313,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
         role: "user",
         content: trimmed,
         timestamp: new Date().toLocaleTimeString(
-          lang === "ar" ? "ar-EG" : "en-US",
+          lang === "ar" ? "ar" : "en-US",
           { hour: "2-digit", minute: "2-digit" }
         ),
       };
@@ -425,7 +425,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
     if (SpeechRec) {
       try {
         const rec = new SpeechRec();
-        rec.lang = lang === "ar" ? "ar-EG" : "en-US";
+        rec.lang = lang === "ar" ? "ar" : "en-US";
         rec.interimResults = true;
         rec.continuous = true;
         rec.onresult = (event) => {

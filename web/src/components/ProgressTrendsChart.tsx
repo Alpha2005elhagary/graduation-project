@@ -99,12 +99,12 @@ export const ProgressTrendsChart: React.FC<ProgressTrendsChartProps> = ({
     }));
 
     const today = new Date();
-    const shortFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    const shortFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       weekday: rangeDays === 7 ? "short" : undefined,
       month: rangeDays === 30 ? "short" : undefined,
       day: "numeric",
     });
-    const fullFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    const fullFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       weekday: "short",
       month: "short",
       day: "numeric",

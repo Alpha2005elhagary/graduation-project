@@ -30,6 +30,7 @@ import {
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
 import { formatTimeDisplay } from "../utils/notifications";
+import { getTodayDateKey as getTodayDateKeyTZ } from "../utils/timezone";
 import { HabitCalendar } from "./HabitCalendar";
 import {
   HabitDetailsModal,
@@ -39,11 +40,7 @@ import {
 import { ProofVerificationPanel } from "./ProofVerificationPanel";
 
 function getTodayDateKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-    2,
-    "0"
-  )}-${String(now.getDate()).padStart(2, "0")}`;
+  return getTodayDateKeyTZ();
 }
 
 function isHabitLoggedToday(habit: Habit, todayKey: string): boolean {
@@ -141,6 +138,10 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   // Add Habit Modal state
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
+  const newNameRef = useRef("");
+  // Keep ref in sync with state so the debounced AI call always uses the latest value
+  // without re-running the effect on every keystroke (which caused flash).
+  useEffect(() => { newNameRef.current = newName; }, [newName]);
   const [newType, setNewType] = useState<HabitType>("build");
   const [newCategory, setNewCategory] = useState<HabitCategory>("health");
   const [newGoal, setNewGoal] = useState(21);
@@ -268,56 +269,8 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
     [getFallbackRecommendation, lang]
   );
 
-  useEffect(() => {
-    if (!addOpen) return;
-    let active = true;
-    setGoalSuggestion(getFallbackRecommendation(newCategory, newType));
-    setGoalAppliedNotice(false);
-
-    const timer = window.setTimeout(async () => {
-      if (!active) return;
-      setAiGoalLoading(true);
-      try {
-        const res = await fetch("/api/habits/goal-recommendation", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            category: newCategory,
-            type: newType,
-            habitName: newName,
-            lang,
-          }),
-        });
-        if (res.ok && active) {
-          const data = (await res.json()) as {
-            recommendedDays?: number;
-            suggestedTitle?: string;
-            rationale?: string;
-          };
-          if (
-            typeof data.recommendedDays === "number" &&
-            data.suggestedTitle &&
-            data.rationale
-          ) {
-            setGoalSuggestion({
-              recommendedDays: Math.max(7, Math.min(90, data.recommendedDays)),
-              suggestedTitle: data.suggestedTitle,
-              rationale: data.rationale,
-            });
-          }
-        }
-      } catch {
-        // Keep fallback
-      } finally {
-        if (active) setAiGoalLoading(false);
-      }
-    }, 220);
-
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [addOpen, newCategory, newType, lang, getFallbackRecommendation]);
+  // AI recommendation is now fetched only on manual refresh to prevent flash/flicker
+  // The useEffect that auto-fetched on every keystroke/category change has been removed
 
   const activeHabits = habits.filter((h) => !h.archived);
   const archivedHabits = habits.filter((h) => Boolean(h.archived));
@@ -877,7 +830,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                 );
                 const archivedDateFormatted = habit.archivedAt
                   ? new Intl.DateTimeFormat(
-                      lang === "ar" ? "ar-EG" : "en-US",
+                      lang === "ar" ? "ar" : "en-US",
                       { month: "short", day: "numeric", year: "numeric" }
                     ).format(new Date(habit.archivedAt))
                   : null;
@@ -1220,30 +1173,35 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
       {/* Add Habit Modal */}
       {addOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 sm:p-6"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleCreateHabit}
-            className="ma3ak-scrollbar w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2A374C] shadow-2xl p-6 sm:p-7 space-y-5"
+            className="ma3ak-scrollbar w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-[#0F172A] rounded-3xl border border-slate-200/80 dark:border-slate-700/60 shadow-[0_25px_60px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_60px_-12px_rgba(0,0,0,0.6)] p-7 sm:p-8 space-y-6 [contain:layout] [will-change:transform]"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                {t.habits.newHabitTitle}
-              </h3>
+            <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#14B8A6] to-[#0D9488] text-white flex items-center justify-center shadow-lg shadow-teal-500/20">
+                  <Plus className="w-5 h-5" />
+                </span>
+                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                  {t.habits.newHabitTitle}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setAddOpen(false)}
                 aria-label={t.habits.cancelBtn}
-                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-2">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2.5 tracking-tight">
                 {t.habits.newHabitName}
               </label>
               <input
@@ -1252,22 +1210,22 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder={t.habits.newHabitNamePlaceholder}
-                className="w-full h-11 px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                className="w-full h-12 px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-2">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2.5 tracking-tight">
                 {t.habits.newHabitType}
               </label>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setNewType("build")}
-                  className={`min-h-[42px] rounded-2xl border text-sm font-semibold cursor-pointer ${
+                  className={`min-h-[44px] rounded-2xl border text-sm font-bold cursor-pointer transition-all duration-200 ${
                     newType === "build"
-                      ? "bg-[#14B8A6] border-[#14B8A6] text-white"
-                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      ? "bg-gradient-to-r from-[#14B8A6] to-[#0D9488] border-[#14B8A6] text-white shadow-md shadow-teal-500/20 scale-[1.02]"
+                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-teal-300 dark:hover:border-teal-700 hover:bg-teal-50/50 dark:hover:bg-teal-950/20"
                   }`}
                 >
                   {t.habits.buildTag}
@@ -1275,10 +1233,10 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setNewType("quit")}
-                  className={`min-h-[42px] rounded-2xl border text-sm font-semibold cursor-pointer ${
+                  className={`min-h-[44px] rounded-2xl border text-sm font-bold cursor-pointer transition-all duration-200 ${
                     newType === "quit"
-                      ? "bg-[#1E293B] border-[#1E293B] dark:bg-blue-600 dark:border-blue-600 text-white"
-                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      ? "bg-gradient-to-r from-[#1E293B] to-[#334155] dark:from-blue-600 dark:to-blue-700 border-[#1E293B] dark:border-blue-600 text-white shadow-md shadow-slate-500/20 scale-[1.02]"
+                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/50"
                   }`}
                 >
                   {t.habits.quitTag}
@@ -1287,7 +1245,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-2">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2.5 tracking-tight">
                 {t.habits.categoryLabel}
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -1305,8 +1263,8 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                     onClick={() => setNewCategory(cat)}
                     className={`min-h-[40px] px-3 rounded-2xl border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                       newCategory === cat
-                        ? "bg-[#3B82F6] border-[#3B82F6] text-white"
-                        : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        ? "bg-gradient-to-r from-[#3B82F6] to-[#2563EB] border-[#3B82F6] text-white shadow-md shadow-blue-500/20 scale-[1.02]"
+                        : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/50 dark:hover:bg-blue-950/20"
                     }`}
                   >
                     {t.habits.categories[cat]}
@@ -1364,7 +1322,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                         }
                         setGoalAppliedNotice(true);
                       }}
-                      className="min-h-[34px] px-3 py-1 rounded-xl bg-[#3B82F6] hover:bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[34px] min-w-[120px] px-3 py-1 rounded-xl bg-[#3B82F6] hover:bg-blue-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {goalAppliedNotice ? (
                         <>
@@ -1379,19 +1337,24 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                       )}
                     </button>
 
-                    {newName.trim() !== goalSuggestion.suggestedTitle.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewName(goalSuggestion.suggestedTitle);
-                          setNewGoal(goalSuggestion.recommendedDays);
-                          setGoalAppliedNotice(true);
-                        }}
-                        className="min-h-[34px] px-3 py-1 rounded-xl border border-blue-200 dark:border-blue-800 text-xs font-semibold text-[#3B82F6] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer"
-                      >
-                        {t.habits.aiGoalUseTitleBtn}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewName(goalSuggestion.suggestedTitle);
+                        setNewGoal(goalSuggestion.recommendedDays);
+                        setGoalAppliedNotice(true);
+                      }}
+                      className={`min-h-[34px] min-w-[100px] px-3 py-1 rounded-xl border border-blue-200 dark:border-blue-800 text-xs font-semibold text-[#3B82F6] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer ${
+                        newName.trim() !== goalSuggestion.suggestedTitle.trim()
+                          ? "opacity-100"
+                          : "opacity-0 pointer-events-none"
+                      }`}
+                      aria-hidden={
+                        newName.trim() === goalSuggestion.suggestedTitle.trim()
+                      }
+                    >
+                      {t.habits.aiGoalUseTitleBtn}
+                    </button>
                   </div>
                 </>
               )}
@@ -1434,7 +1397,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                     setNewGoal(Number(e.target.value));
                     setGoalAppliedNotice(false);
                   }}
-                  className="ma3ak-no-spin min-w-0 flex-1 h-11 px-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 text-center text-base font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-[#14B8A6]"
+                  className="ma3ak-no-spin min-w-0 flex-1 h-12 px-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 text-center text-lg font-extrabold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500 transition-all"
                 />
 
                 <button
@@ -1471,17 +1434,17 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setAddOpen(false)}
-                className="min-h-[44px] px-5 rounded-2xl text-sm font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[46px] px-6 rounded-2xl text-sm font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 {t.habits.cancelBtn}
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-6 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-sm font-semibold cursor-pointer"
+                className="min-h-[46px] px-8 rounded-2xl bg-gradient-to-r from-[#14B8A6] to-[#0D9488] hover:from-[#0D9488] hover:to-[#0F766E] text-white text-sm font-bold shadow-lg shadow-teal-500/25 hover:shadow-teal-500/35 transition-all cursor-pointer"
               >
                 {t.habits.saveBtn}
               </button>

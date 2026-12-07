@@ -21,7 +21,7 @@ function toDateKey(date: Date): string {
 }
 
 function formatShortDateLabel(date: Date, lang: Language): string {
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
     day: "numeric",
     month: "numeric",
   }).format(date);
@@ -464,7 +464,7 @@ export function buildLocalProgressReport(params: {
 
   return {
     generatedAt: new Date().toLocaleDateString(
-      isAr ? "ar-EG" : "en-US",
+      isAr ? "ar" : "en-US",
       { year: "numeric", month: "short", day: "numeric" }
     ),
     rangeDays,

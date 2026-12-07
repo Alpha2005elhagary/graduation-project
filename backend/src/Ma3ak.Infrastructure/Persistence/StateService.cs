@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Ma3ak.Application.Common.Interfaces;
 using Ma3ak.Application.Features.State;
 using Ma3ak.Domain.Entities;
+using Ma3ak.Domain.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ma3ak.Infrastructure.Persistence;
@@ -61,7 +62,7 @@ public sealed class StateService : IStateService
             BedtimeSettings: bedtime is null ? StateMappers.DefaultBedtime() : StateMappers.ToDto(bedtime),
             Notifications: notifications.Select(StateMappers.ToDto).ToList(),
             TriggeredKeys: triggers.Select(t => t.TriggerKey).ToList(),
-            SnoozedUntil: new Dictionary<string, long>(),
+            SnoozedUntil: ParseSnoozedUntil(profile?.SnoozedUntilJson),
             JoinedChallengeIds: joined,
             Reflections: reflections.Select(StateMappers.ToDto).ToList(),
             FocusHistory: focus.Select(StateMappers.ToDto).ToList());
@@ -117,6 +118,7 @@ public sealed class StateService : IStateService
         profile.Email = state.UserEmail;
         profile.AvatarUrl = state.UserAvatar;
         profile.ProfileText = state.UserProfileText;
+        profile.SnoozedUntilJson = System.Text.Json.JsonSerializer.Serialize(state.SnoozedUntil);
         profile.Language = state.Lang == "ar" ? Ma3ak.Domain.Enums.Language.Ar : Ma3ak.Domain.Enums.Language.En;
         profile.Theme = state.Theme == "dark" ? Ma3ak.Domain.Enums.ThemeMode.Dark : Ma3ak.Domain.Enums.ThemeMode.Light;
         profile.UpdatedAt = _clock.UtcNow;
@@ -178,9 +180,10 @@ public sealed class StateService : IStateService
             _db.Habits.Add(habit);
             habitIds.Add(habit.Id);
 
+            var checkInEntities = new List<HabitCheckIn>();
             foreach (var c in h.CheckIns)
             {
-                _db.HabitCheckIns.Add(new HabitCheckIn
+                var ci = new HabitCheckIn
                 {
                     Id = Guid.TryParse(c.Id, out var cid) ? cid : Guid.NewGuid(),
                     HabitId = habit.Id,
@@ -193,8 +196,14 @@ public sealed class StateService : IStateService
                     CheckInDate = c.DateKey is null ? _clock.TodayUtc : DateOnly.Parse(c.DateKey),
                     LoggedHour = c.LoggedHour,
                     CreatedAt = _clock.UtcNow,
-                });
+                };
+                _db.HabitCheckIns.Add(ci);
+                checkInEntities.Add(ci);
             }
+
+            // Recalculate streak from check-ins instead of blindly trusting
+            // the client's streakDays value — single source of truth.
+            habit.StreakDays = StreakCalculator.Calculate(checkInEntities, habit.Type, _clock.TodayUtc);
         }
     }
 
@@ -487,4 +496,22 @@ public sealed class StateService : IStateService
 
     private static TimeOnly? ParseLoggedTime(string? timestamp) =>
         timestamp is null ? null : TimeOnly.FromDateTime(DateTime.Parse(timestamp));
+
+    private static Dictionary<string, long> ParseSnoozedUntil(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new Dictionary<string, long>();
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long>>(json)
+                ?? new Dictionary<string, long>();
+        }
+        catch
+        {
+            return new Dictionary<string, long>();
+        }
+    }
 }

@@ -1,4 +1,5 @@
 import { BedtimeSettings } from "../types";
+import { getCurrentHour } from "./timezone";
 
 export const INITIAL_BEDTIME_SETTINGS: BedtimeSettings = {
   enabled: true,
@@ -34,7 +35,7 @@ export function isWithinBedtimeWindow(
     return false;
   }
 
-  const currentMin = now.getHours() * 60 + now.getMinutes();
+  const currentMin = getCurrentHour() * 60 + now.getMinutes();
 
   if (startMin > endMin) {
     // Overnight window, e.g. 22:30 to 06:30

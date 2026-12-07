@@ -51,6 +51,7 @@ import {
 } from "./utils/reflectionSentiment";
 import { evaluateTrophies } from "./utils/trophies";
 import { INITIAL_BEDTIME_SETTINGS, isBedtimeModeActive } from "./utils/bedtime";
+import { formatTime, getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "./utils/timezone";
 import {
   consumeOAuthRedirect,
   getStoredProfile,
@@ -389,9 +390,21 @@ function loadInitialState(): PersistedState {
 }
 
 export default function App() {
+  const timeZone = useTimeZone();
   const [initial] = useState<PersistedState>(() => loadInitialState());
 
-  const [screen, setScreen] = useState<ScreenId>(initial.screen);
+  const [screen, setScreen] = useState<ScreenId>(() => {
+    // Restore screen from URL hash (survives refresh) or localStorage
+    try {
+      const hash = window.location.hash.replace(/^#/, "");
+      const params = new URLSearchParams(hash);
+      const hashScreen = params.get("screen");
+      if (hashScreen && Object.values(ScreenId).includes(hashScreen as ScreenId)) {
+        return hashScreen as ScreenId;
+      }
+    } catch { /* ignore */ }
+    return initial.screen;
+  });
   const [lang, setLang] = useState<Language>(initial.lang);
   const [theme, setTheme] = useState<ThemeMode>(initial.theme);
   const [userFirstName, setUserFirstName] = useState<string>(initial.userFirstName);
@@ -435,9 +448,39 @@ export default function App() {
   const [backendStatus, setBackendStatus] = useState<
     "off" | "connecting" | "on" | "error"
   >("off");
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
   const backendHydratedRef = useRef(false);
   const backendTokenRef = useRef<string | null>(null);
   const backendSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestPayloadRef = useRef<PersistedState | null>(null);
+
+  const saveToBackendNow = useCallback(() => {
+    const payload = latestPayloadRef.current;
+    if (payload && backendTokenRef.current && backendHydratedRef.current) {
+      if (backendSaveTimerRef.current) clearTimeout(backendSaveTimerRef.current);
+      fetch("/api/state", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${backendTokenRef.current}`,
+        },
+        body: JSON.stringify(payload),
+      }).catch(() => setBackendStatus("error"));
+    }
+  }, []);
   const [activeToast, setActiveToast] = useState<SmartNotification | null>(null);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
   const [preselectedHabitId, setPreselectedHabitId] = useState<string | null>(null);
@@ -576,21 +619,43 @@ export default function App() {
           (!remoteEmail ||
             resumeScreen === ScreenId.PROFILING ||
             resumeScreen === ScreenId.WELCOME);
-        setScreen(
-          googleNeedsNoProfiling
-            ? ScreenId.DASHBOARD
-            : remoteEmail
-              ? resumeScreen
-              : ScreenId.PROFILING
-        );
+        if (googleNeedsNoProfiling) {
+          setScreen(ScreenId.DASHBOARD);
+        } else if (!remoteEmail) {
+          setScreen(ScreenId.PROFILING);
+        }
+        // Otherwise: keep current screen (from localStorage) — don't reset to dashboard on refresh
         setLang(state.lang ?? "ar");
         setTheme(state.theme ?? "light");
-        setUserFirstName(state.userFirstName || googleProfile?.firstName || "");
-        setUserLastName(state.userLastName || googleProfile?.lastName || "");
-        setUserEmail(remoteEmail || googleProfile?.email || "");
-        setUserAvatar(state.userAvatar ?? googleProfile?.avatarUrl ?? null);
-        setUserProfileText(state.userProfileText ?? "");
-        setHabits(state.habits ?? []);
+        // Prefer local (localStorage) profile values over backend when they are
+        // non-empty, so a refresh never wipes a name change that was saved locally.
+        setUserFirstName((prev) => (prev && prev.trim() ? prev : state.userFirstName || googleProfile?.firstName || ""));
+        setUserLastName((prev) => (prev && prev.trim() ? prev : state.userLastName || googleProfile?.lastName || ""));
+        setUserEmail((prev) => (prev && prev.trim() ? prev : remoteEmail || googleProfile?.email || ""));
+        setUserAvatar((prev) => (prev ? prev : state.userAvatar ?? googleProfile?.avatarUrl ?? null));
+        setUserProfileText((prev) => (prev && prev.trim() ? prev : state.userProfileText || ""));
+        // Merge backend habits with local (localStorage) habits: prefer the
+        // version with more progress (higher streakDays / more check-ins) so a
+        // refresh never wipes level progress that was saved locally.
+        setHabits((prev) => {
+          const remote = state.habits ?? [];
+          if (prev.length === 0) return remote;
+          return remote.map((rh) => {
+            const local = prev.find((lh) => lh.id === rh.id);
+            if (!local) return rh;
+            const remoteStreak = rh.streakDays ?? 0;
+            const localCheckIns = local.checkIns?.length ?? 0;
+            const remoteCheckIns = rh.checkIns?.length ?? 0;
+            // Backend recalculates streakDays from check-ins (source of truth).
+            // Prefer backend's streakDays; only use local checkIns if backend has fewer.
+            if (remoteCheckIns >= localCheckIns) {
+              return rh;
+            }
+            // Local has more check-ins (save didn't complete) — keep local check-ins
+            // but recalculate streak from them on next save. Use backend streak as baseline.
+            return { ...rh, checkIns: local.checkIns, streakDays: Math.max(remoteStreak, local.streakDays ?? 0) };
+          });
+        });
         setTasks(state.tasks ?? []);
         setHabitProofs(state.habitProofs ?? []);
         setInsight(state.insight ?? INITIAL_INSIGHT);
@@ -626,6 +691,16 @@ export default function App() {
     );
   }, [hydrateFromBackend]);
 
+  // Keep URL hash in sync with current screen (survives refresh)
+  useEffect(() => {
+    try {
+      const hash = `#screen=${screen}`;
+      if (window.location.hash !== hash) {
+        window.history.replaceState(null, "", hash);
+      }
+    } catch { /* ignore */ }
+  }, [screen]);
+
   // Persist app state
   useEffect(() => {
     let payload: PersistedState | null = null;
@@ -655,6 +730,7 @@ export default function App() {
         focusHistory,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      latestPayloadRef.current = payload;
     } catch {
       // Ignore quota errors
     }
@@ -669,10 +745,11 @@ export default function App() {
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${backendTokenRef.current}`,
+            "Accept-Encoding": "gzip, br",
           },
           body: JSON.stringify(payload),
         }).catch(() => setBackendStatus("error"));
-      }, 500);
+      }, 200);
     }
   }, [
     screen,
@@ -745,7 +822,7 @@ export default function App() {
         2,
         "0"
       )}-${String(now.getDate()).padStart(2, "0")}`;
-      const currentHHMM = `${String(now.getHours()).padStart(2, "0")}:${String(
+      const currentHHMM = `${String(getCurrentHour(timeZone)).padStart(2, "0")}:${String(
         now.getMinutes()
       ).padStart(2, "0")}`;
       const nowMs = now.getTime();
@@ -980,17 +1057,18 @@ export default function App() {
                   "0"
                 )}-${String(now.getDate()).padStart(2, "0")}`;
               })(),
-              loggedHour: new Date().getHours(),
-              timestamp: new Date().toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
+              loggedHour: getCurrentHour(timeZone),
+              timestamp: formatTime(new Date(), lang === "ar" ? "ar" : "en", timeZone),
             },
             ...h.checkIns,
           ],
         };
       })
     );
+
+    // Save immediately (not debounced) so level progress (streakDays) persists
+    // even if the user refreshes right after checking in.
+    setTimeout(() => saveToBackendNow(), 0);
 
     if (habitId === "smoking") {
       const computedRisk = Math.min(92, Math.max(22, Math.round(craving * 8 + (10 - mood) * 2)));
@@ -1021,11 +1099,7 @@ export default function App() {
   };
 
   const handleUndoHabitToday = (habitId: string) => {
-    const now = new Date();
-    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}-${String(now.getDate()).padStart(2, "0")}`;
+    const todayKey = getTodayDateKeyTZ(timeZone);
 
     let nextLatestForSmoking: Habit["checkIns"][number] | undefined;
     let didUndo = false;
@@ -1093,6 +1167,9 @@ export default function App() {
         setInsight(INITIAL_INSIGHT);
       }
     }
+
+    // Save immediately so level progress persists after refresh
+    setTimeout(() => saveToBackendNow(), 0);
   };
 
   const handleAddHabit = (
@@ -1282,10 +1359,7 @@ export default function App() {
     const entry: DailyReflection = {
       id: `ref-${Date.now()}`,
       dateKey: todayKey,
-      timestamp: new Date().toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+      timestamp: formatTime(new Date(), lang === "ar" ? "ar" : "en", timeZone),
       content,
       bedtimeMood,
       sentimentScore: scoreReflectionLocally(content, bedtimeMood),
@@ -1301,11 +1375,7 @@ export default function App() {
   };
 
   const handleRecordFocusMinutes = useCallback((minutes: number) => {
-    const now = new Date();
-    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}-${String(now.getDate()).padStart(2, "0")}`;
+    const todayKey = getTodayDateKeyTZ(timeZone);
     setFocusHistory((prev) => {
       const existing = prev.find((r) => r.dateKey === todayKey);
       if (existing) {
@@ -1443,6 +1513,8 @@ export default function App() {
           setUserLastName(last.trim());
           setScreen(ScreenId.DASHBOARD);
           setGuideOpen(true);
+          // Save immediately so profile changes persist after refresh
+          setTimeout(() => saveToBackendNow(), 0);
         }}
         onSkip={() => {
           setScreen(ScreenId.DASHBOARD);
@@ -1463,7 +1535,7 @@ export default function App() {
         bedtimeActive={bedtimeActive}
         activeScreen={screen}
         unreadNotificationsCount={unreadNotificationsCount}
-        onUpdateAvatar={setUserAvatar}
+        onUpdateAvatar={(url) => { setUserAvatar(url); setTimeout(() => saveToBackendNow(), 0); }}
         onOpenNotifications={() => setNotifCenterOpen(true)}
         onNavigate={setScreen}
         onToggleTheme={toggleTheme}
@@ -1477,7 +1549,7 @@ export default function App() {
           setScreen(ScreenId.WELCOME);
         }}
       >
-        <div key={screen} className="ma3ak-screen-enter min-w-0 max-w-full">
+        <div key={screen} className="min-w-0 max-w-full">
         {screen === ScreenId.DASHBOARD && (
           <DashboardScreen
             lang={lang}
@@ -1577,8 +1649,10 @@ export default function App() {
               setUserFirstName(first);
               setUserLastName(last);
               setUserProfileText(reflection);
+              // Save immediately so profile changes persist after refresh
+              setTimeout(() => saveToBackendNow(), 0);
             }}
-            onUpdateAvatar={setUserAvatar}
+            onUpdateAvatar={(url) => { setUserAvatar(url); setTimeout(() => saveToBackendNow(), 0); }}
             onSaveReflection={handleSaveReflection}
             onDeleteReflection={handleDeleteReflection}
             onDismissNewTrophy={() => setNewlyUnlockedTrophyId(null)}
@@ -1662,6 +1736,13 @@ export default function App() {
   return (
     <>
       {screenView}
+      {!isOnline && (
+        <div
+          className="fixed top-0 left-0 right-0 z-[90] bg-red-600 text-white text-center py-2 px-4 text-sm font-semibold shadow-lg"
+        >
+          ⚠️ لا يوجد اتصال بالإنترنت — العمل في وضع عدم الاتصال
+        </div>
+      )}
       {backendStatus !== "off" && (
         <div
           data-testid="backend-status"

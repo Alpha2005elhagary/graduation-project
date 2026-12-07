@@ -27,6 +27,7 @@ public sealed class Profile
     public string LastName { get; set; } = string.Empty;
     public string? AvatarUrl { get; set; }
     public string ProfileText { get; set; } = string.Empty;
+    public string? SnoozedUntilJson { get; set; }
     public Language Language { get; set; } = Language.Ar;
     public ThemeMode Theme { get; set; } = ThemeMode.Light;
     public bool GuideSeen { get; set; }

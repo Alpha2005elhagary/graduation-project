@@ -37,7 +37,7 @@ export function buildLocalWeeklyAnalysis(
   const sevenDaysAgo = new Date(today);
   sevenDaysAgo.setDate(today.getDate() - 6);
 
-  const fmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+  const fmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
     month: "short",
     day: "numeric",
   });

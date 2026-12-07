@@ -190,7 +190,7 @@ export const DailyReflection: React.FC<DailyReflectionProps> = ({
     }
     const [y, m, d] = dateKey.split("-").map(Number);
     if (!y || !m || !d) return dateKey;
-    return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    return new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       month: "short",
       day: "numeric",
     }).format(new Date(y, m - 1, d));

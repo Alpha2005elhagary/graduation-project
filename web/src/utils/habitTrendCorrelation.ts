@@ -219,11 +219,11 @@ export function buildHabitTrendAnalysis(
   today.setHours(0, 0, 0, 0);
   const todayKey = toDateKey(today);
 
-  const shortFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+  const shortFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
     month: "short",
     day: "numeric",
   });
-  const fullFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+  const fullFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",

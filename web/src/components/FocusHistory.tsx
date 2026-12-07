@@ -82,10 +82,10 @@ export const FocusHistory: React.FC<FocusHistoryProps> = ({
       byDate.set(rec.dateKey, rec);
     }
 
-    const shortFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    const shortFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       weekday: "short",
     });
-    const fullFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    const fullFmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       weekday: "short",
       month: "short",
       day: "numeric",

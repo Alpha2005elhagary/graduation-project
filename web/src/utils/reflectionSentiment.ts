@@ -181,7 +181,7 @@ export function buildLocalWeeklySentiment(
     }
   }
 
-  const shortFmt = new Intl.DateTimeFormat(isAr ? "ar-EG" : "en-US", {
+  const shortFmt = new Intl.DateTimeFormat(isAr ? "ar" : "en-US", {
     weekday: "short",
   });
 

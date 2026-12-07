@@ -234,8 +234,8 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
           ? data.detectedItems
           : [],
         verifiedAt: new Date().toLocaleTimeString(
-          isAr ? "ar-EG" : "en-US",
-          { hour: "2-digit", minute: "2-digit" }
+          isAr ? "ar" : "en-US",
+          { hour: "2-digit", minute: "2-digit", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
         ),
       });
     } catch (err) {

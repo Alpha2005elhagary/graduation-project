@@ -647,6 +647,10 @@ namespace Ma3ak.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("profile_text");
 
+                    b.Property<string>("SnoozedUntilJson")
+                        .HasColumnType("text")
+                        .HasColumnName("snoozed_until_json");
+
                     b.Property<string>("Theme")
                         .IsRequired()
                         .HasColumnType("text")

@@ -73,7 +73,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
     habits.find((h) => h.id === selectedHabitId) ?? habits[0] ?? null;
 
   const weekdayLabels = useMemo(() => {
-    const fmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    const fmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       weekday: "short",
     });
     // 2026-11-15 is a Sunday
@@ -83,7 +83,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
   }, [lang]);
 
   const monthTitle = useMemo(() => {
-    return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    return new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       month: "long",
       year: "numeric",
     }).format(new Date(viewYear, viewMonth, 1));
@@ -232,7 +232,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
   if (!activeHabit) return null;
 
   const selectedDateFormatted = selectedCell
-    ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    ? new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
         weekday: "long",
         month: "short",
         day: "numeric",
@@ -252,7 +252,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
     : "";
 
   const formatTooltipDate = (date: Date) =>
-    new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
       weekday: "short",
       month: "short",
       day: "numeric",

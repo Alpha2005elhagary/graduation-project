@@ -28,6 +28,7 @@ import {
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
 import { Mindfulness } from "./Mindfulness";
+import { getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "../utils/timezone";
 
 interface DashboardScreenProps {
   lang: Language;
@@ -59,12 +60,8 @@ interface DashboardScreenProps {
   onNavigate: (screen: ScreenId) => void;
 }
 
-function getTodayDateKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-    2,
-    "0"
-  )}-${String(now.getDate()).padStart(2, "0")}`;
+function getTodayDateKey(timeZone?: string): string {
+  return getTodayDateKeyTZ(timeZone);
 }
 
 function isHabitCompletedToday(habit: Habit, todayKey: string): boolean {
@@ -99,6 +96,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const isRtl = lang === "ar";
+  const timeZone = useTimeZone();
 
   const [openSubTaskFormId, setOpenSubTaskFormId] = useState<string | null>(
     null
@@ -120,7 +118,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
   const displayedWhyStarted = userProfileText.trim() || fallbackHabitWhy;
 
-  const todayKey = getTodayDateKey();
+  const todayKey = getTodayDateKey(timeZone);
 
   const completedHabitsToday = useMemo(
     () => habits.filter((h) => isHabitCompletedToday(h, todayKey)).length,
@@ -131,7 +129,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     habits.length > 0 ? completedHabitsToday / habits.length : 0;
 
   // Dynamic time-of-day warm greeting
-  const currentHour = new Date().getHours();
+  const currentHour = getCurrentHour(timeZone);
   const dynamicGreeting =
     currentHour < 12
       ? t.dashboard.greetingMorning
@@ -148,7 +146,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
 
   const todayFormatted = new Intl.DateTimeFormat(
-    lang === "ar" ? "ar-EG" : "en-US",
+    lang === "ar" ? "ar" : "en-US",
     {
       weekday: "long",
       month: "long",

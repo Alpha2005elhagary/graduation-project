@@ -567,10 +567,21 @@ export default function App() {
       .then((state) => {
         const googleProfile = getStoredProfile();
         const remoteEmail = state.userEmail ?? "";
+        const resumeScreen = state.screen ?? ScreenId.DASHBOARD;
         // A profile row only exists after the user saved once, so a signed-in
         // account without a server profile still gets its Google name/photo.
+        // Google already supplies the name and photo, so it skips profiling.
+        const googleNeedsNoProfiling =
+          Boolean(googleProfile?.email) &&
+          (!remoteEmail ||
+            resumeScreen === ScreenId.PROFILING ||
+            resumeScreen === ScreenId.WELCOME);
         setScreen(
-          remoteEmail ? state.screen ?? ScreenId.DASHBOARD : ScreenId.PROFILING
+          googleNeedsNoProfiling
+            ? ScreenId.DASHBOARD
+            : remoteEmail
+              ? resumeScreen
+              : ScreenId.PROFILING
         );
         setLang(state.lang ?? "ar");
         setTheme(state.theme ?? "light");
@@ -601,6 +612,11 @@ export default function App() {
   useEffect(() => {
     // A Google redirect back from Supabase carries the session in the URL hash.
     const oauthSession = consumeOAuthRedirect();
+    // Google already gave us the name and photo, so a fresh sign-in goes
+    // straight to the app instead of an onboarding/profile form.
+    if (oauthSession) {
+      setScreen(ScreenId.DASHBOARD);
+    }
     const fromQuery = new URLSearchParams(window.location.search).get("token");
     hydrateFromBackend(
       oauthSession?.token ||

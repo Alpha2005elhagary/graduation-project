@@ -123,4 +123,23 @@ public sealed class HabitsController : ControllerBase
             rationale = arabic ? whyAr : whyEn,
         });
     }
+
+    [HttpPost("verify-proof")]
+    [AllowAnonymous]
+    public IActionResult VerifyProof([FromBody] VerifyProofRequest request)
+    {
+        var lang = string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ar";
+        if (string.IsNullOrWhiteSpace(request.TaskTitle) || string.IsNullOrWhiteSpace(request.ImageBase64))
+        {
+            return BadRequest(new
+            {
+                error = lang == "ar"
+                    ? "اسم المهمة والصورة مطلوبان للتحقق."
+                    : "Task title and image are required for verification.",
+            });
+        }
+        return Ok(new { localFallback = true });
+    }
+
+    public sealed record VerifyProofRequest(string? TaskTitle, string? RequirementNote, string? ImageBase64, string? MimeType, string? Lang);
 }

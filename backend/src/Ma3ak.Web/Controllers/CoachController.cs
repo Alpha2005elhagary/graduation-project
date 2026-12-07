@@ -203,6 +203,35 @@ public sealed class CoachController : ControllerBase
         });
     }
 
+    [HttpPost("tts")]
+    public IActionResult Tts([FromBody] TtsRequest request)
+    {
+        var text = (request.Text ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return BadRequest(new { error = "Text is required for TTS." });
+        }
+        // No TTS provider configured on the server -> client uses browser speech synthesis.
+        return Ok(new { localFallback = true });
+    }
+
+    [HttpPost("transcribe")]
+    public IActionResult Transcribe([FromBody] TranscribeRequest request)
+    {
+        var lang = string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ar";
+        if (string.IsNullOrWhiteSpace(request.AudioBase64))
+        {
+            return BadRequest(new
+            {
+                error = lang == "ar" ? "الملف الصوتي فارغ." : "Audio recording payload is empty.",
+            });
+        }
+        return Ok(new { localFallback = true });
+    }
+
+    public sealed record TtsRequest(string? Text, string? Lang);
+    public sealed record TranscribeRequest(string? AudioBase64, string? MimeType, string? Lang);
+
     private static bool IsEnglish(string? lang) =>
         string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
 

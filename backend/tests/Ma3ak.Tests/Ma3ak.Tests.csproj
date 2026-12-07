@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Ma3ak.Application\Ma3ak.Application.csproj" />
     <ProjectReference Include="..\..\src\Ma3ak.Domain\Ma3ak.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Ma3ak.Infrastructure\Ma3ak.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

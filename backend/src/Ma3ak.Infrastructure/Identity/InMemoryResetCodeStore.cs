@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using Ma3ak.Application.Common.Interfaces;
 using Ma3ak.Application.Features.Auth;
 
 namespace Ma3ak.Infrastructure.Identity;
@@ -18,10 +19,14 @@ public sealed class InMemoryResetCodeStore : IResetCodeStore
     private readonly ConcurrentDictionary<string, Entry> _entries =
         new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly IClock _clock;
+
+    public InMemoryResetCodeStore(IClock clock) => _clock = clock;
+
     public string Issue(string email)
     {
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-        _entries[email.Trim()] = new Entry(code, DateTimeOffset.UtcNow.Add(Lifetime), 0);
+        _entries[email.Trim()] = new Entry(code, _clock.UtcNow.Add(Lifetime), 0);
         return code;
     }
 
@@ -33,7 +38,7 @@ public sealed class InMemoryResetCodeStore : IResetCodeStore
             return false;
         }
 
-        if (entry.ExpiresAt < DateTimeOffset.UtcNow || entry.Attempts >= MaxAttempts)
+        if (entry.ExpiresAt < _clock.UtcNow || entry.Attempts >= MaxAttempts)
         {
             _entries.TryRemove(key, out _);
             return false;

@@ -506,7 +506,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder={t.auth.passwordPlaceholder}
                     required
-                    minLength={6}
+                    minLength={8}
                     className="w-full h-12 pl-4 pr-12 rounded-2xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-slate-900 dark:text-white text-sm text-left focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all"
                   />
                   <button
@@ -532,6 +532,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     )}
                   </button>
                 </div>
+                <p className="mt-2 text-[11px] leading-5 text-slate-500 dark:text-slate-400">
+                  {t.auth.passwordPolicyHint}
+                </p>
               </div>
 
               <div>
@@ -549,7 +552,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder={t.auth.passwordPlaceholder}
                   required
-                  minLength={6}
+                  minLength={8}
                   className="w-full h-12 px-4 rounded-2xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-slate-900 dark:text-white text-sm text-left focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all"
                 />
               </div>
@@ -725,6 +728,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t.auth.passwordPlaceholder}
                       required
+                      minLength={8}
                       className="w-full h-12 pl-4 pr-12 rounded-2xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-slate-900 dark:text-white text-sm text-left focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all"
                     />
                     <button
@@ -750,6 +754,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       )}
                     </button>
                   </div>
+
+                  {mode === "signup" && (
+                    <p className="mt-2 text-[11px] leading-5 text-slate-500 dark:text-slate-400">
+                      {t.auth.passwordPolicyHint}
+                    </p>
+                  )}
 
                   {mode === "login" && (
                     <div className="mt-2.5 h-5 flex items-center">

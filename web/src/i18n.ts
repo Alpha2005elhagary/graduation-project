@@ -53,6 +53,8 @@ export const TRANSLATIONS = {
       passwordMinError: "كلمة المرور يجب أن لا تقل عن 6 أحرف.",
       passwordPolicyError:
         "كلمة المرور لازم تكون 8 أحرف على الأقل، وفيها حرف كبير (A-Z) وحرف صغير (a-z) ورقم ورمز زي @ أو # أو !.",
+      passwordPolicyHint:
+        "8 أحرف على الأقل، وتشمل حرفًا كبيرًا وحرفًا صغيرًا ورقمًا ورمزًا (مثل @ # $ !).",
       invalidCredentialsError: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
       orContinueWith: "أو",
       googleBtn: "المتابعة باستخدام Google",
@@ -810,6 +812,8 @@ export const TRANSLATIONS = {
       passwordMinError: "Password must be at least 6 characters.",
       passwordPolicyError:
         "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a symbol such as ! or #.",
+      passwordPolicyHint:
+        "At least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol (e.g. @ # $ !).",
       invalidCredentialsError: "Invalid email or password.",
       orContinueWith: "or",
       googleBtn: "Sign in with Google",

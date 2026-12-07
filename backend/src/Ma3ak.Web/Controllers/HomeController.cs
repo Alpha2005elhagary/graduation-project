@@ -6,9 +6,10 @@ namespace Ma3ak.Web.Controllers;
 
 public class HomeController : Controller
 {
+    /// <summary>The React app is the product, so the site root opens it.</summary>
     public IActionResult Index()
     {
-        return View();
+        return Redirect("/app/");
     }
 
     public IActionResult Privacy()

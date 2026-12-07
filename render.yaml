@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: ma3ak
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__Ma3ak
+        sync: false
+      - key: Supabase__Url
+        value: https://xsmurdfakyfxaztkohua.supabase.co
+      - key: Supabase__JwtSecret
+        sync: false
+      - key: Supabase__ServiceRoleKey
+        sync: false

@@ -4,6 +4,7 @@ using Ma3ak.Application;
 using Ma3ak.Infrastructure;
 using Ma3ak.Infrastructure.Options;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
@@ -21,6 +22,15 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Behind a hosting proxy (Render/Railway/Cloudflare) the scheme and client IP
+// arrive in X-Forwarded-* headers; trusting them keeps https links correct.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 // --- Authentication: Supabase JWT (HS256 with the project's JWT secret) ---
 var supabase = builder.Configuration.GetSection("Supabase").Get<SupabaseOptions>() ?? new SupabaseOptions();
@@ -101,6 +111,7 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseMiddleware<Ma3ak.Web.Middleware.ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())

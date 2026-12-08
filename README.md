@@ -1,6 +1,6 @@
 # Ma3ak — تطبيق دعم التخلص من العادات (مشروع التخرج)
 
-تطبيق (ويب + موبايل) لدعم المستخدمين في التخلص من العادات السلبية
+تطبيق ويب لدعم المستخدمين في التخلص من العادات السلبية
 وبناء عادات إيجابية، مع مدرب ذكي، تحليلات، تأملات، تحديات مجتمعية،
 وإثباتات (proofs) بالصور.
 
@@ -9,7 +9,6 @@
 ```
 .
 ├── web/        # الواجهة (React + TypeScript + Vite) — remix-ma3ak
-├── mobile/     # تطبيق الموبايل (Flutter)
 ├── backend/    # الـ API (.NET 10, MVC, Clean Architecture)
 └── database/   # مخطط Supabase (schema.sql) + ERD (.drawio)
 ```
@@ -26,14 +25,6 @@
 cd web
 npm install
 npm run dev
-```
-
-## الموبايل (mobile)
-
-```bash
-cd mobile
-flutter pub get
-flutter run
 ```
 
 ## الـ Backend (backend) — Code First

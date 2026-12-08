@@ -9,14 +9,6 @@ web/node_modules/
 web/dist/
 web/.vite/
 
-# mobile (Flutter)
-mobile/.dart_tool/
-mobile/build/
-mobile/.flutter-plugins
-mobile/.flutter-plugins-dependencies
-mobile/ios/Pods/
-mobile/android/.gradle/
-
 # backend (.NET)
 backend/**/bin/
 backend/**/obj/

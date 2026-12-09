@@ -53,8 +53,9 @@ public sealed class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// يرسل كود تحقق من 6 أرقام لإعادة تعيين كلمة المرور عبر SMTP. لو SMTP
-    /// غير مضبوط (أو في التطوير) يُعاد الكود في الاستجابة كـ previewOtp.
+    /// يرسل كود تحقق من 6 أرقام لإعادة تعيين كلمة المرور عبر SMTP.
+    /// الكود ما بيظهرش في الاستجابة لما الإيميل مضبوط — يظهر بس لو الإرسال
+    /// مش متاح أصلاً في بيئة التطوير (عشان الاختبار المحلي يفضل ممكن).
     /// </summary>
     [HttpPost("forgot-password")]
     [AllowAnonymous]
@@ -77,18 +78,31 @@ public sealed class AuthController : ControllerBase
         var code = _codes.Issue(email);
         var arabic = !string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase);
 
-        var sent = await _email.SendAsync(
+        var configured = _email.IsConfigured;
+        var sent = configured && await _email.SendAsync(
             email,
             arabic ? "كود إعادة تعيين كلمة المرور — معاك" : "Your MA3AK password reset code",
             BuildResetEmail(code, arabic),
             ct);
 
+        if (configured && !sent)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new
+            {
+                ok = false,
+                emailSent = false,
+                error = arabic
+                    ? "تعذر إرسال الكود على بريدك. جرّب تاني بعد شوية."
+                    : "Could not send the code to your inbox. Try again in a moment.",
+            });
+        }
+
         return Ok(new
         {
             ok = true,
             emailSent = sent,
-            // Without SMTP (or in Development) the code is echoed so the flow stays testable.
-            previewOtp = _env.IsDevelopment() || !_email.IsConfigured ? code : null,
+            // Never echo the code when a real email went out (or when SMTP is set up).
+            previewOtp = !configured && _env.IsDevelopment() ? code : null,
         });
     }
 

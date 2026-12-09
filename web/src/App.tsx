@@ -467,19 +467,36 @@ export default function App() {
   const backendSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPayloadRef = useRef<PersistedState | null>(null);
 
+  // One save at a time. Sending several PUTs at once makes an older payload
+  // finish after a newer one and wipe the newest change.
+  const saveInFlightRef = useRef(false);
+  const pendingSaveBodyRef = useRef<string | null>(null);
+
   const saveToBackendNow = useCallback(() => {
-    const payload = latestPayloadRef.current;
-    if (payload && backendTokenRef.current && backendHydratedRef.current) {
-      if (backendSaveTimerRef.current) clearTimeout(backendSaveTimerRef.current);
-      fetch("/api/state", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${backendTokenRef.current}`,
-        },
-        body: JSON.stringify(payload),
-      }).catch(() => setBackendStatus("error"));
-    }
+    if (!backendTokenRef.current || !backendHydratedRef.current) return;
+    if (pendingSaveBodyRef.current === null) return;
+    if (saveInFlightRef.current) return; // the running save picks up the newest body
+
+    const body = pendingSaveBodyRef.current;
+    pendingSaveBodyRef.current = null;
+    saveInFlightRef.current = true;
+
+    fetch("/api/state", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${backendTokenRef.current}`,
+      },
+      body,
+    })
+      .then((res) => {
+        if (!res.ok) setBackendStatus("error");
+      })
+      .catch(() => setBackendStatus("error"))
+      .finally(() => {
+        saveInFlightRef.current = false;
+        if (pendingSaveBodyRef.current !== null) saveToBackendNow();
+      });
   }, []);
   const [activeToast, setActiveToast] = useState<SmartNotification | null>(null);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
@@ -738,18 +755,9 @@ export default function App() {
     // When connected to the backend, push changes (debounced) so the server is
     // the source of truth. skips the initial render until hydration completes.
     if (payload && backendTokenRef.current && backendHydratedRef.current) {
+      pendingSaveBodyRef.current = JSON.stringify(payload);
       if (backendSaveTimerRef.current) clearTimeout(backendSaveTimerRef.current);
-      backendSaveTimerRef.current = setTimeout(() => {
-        fetch("/api/state", {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${backendTokenRef.current}`,
-            "Accept-Encoding": "gzip, br",
-          },
-          body: JSON.stringify(payload),
-        }).catch(() => setBackendStatus("error"));
-      }, 200);
+      backendSaveTimerRef.current = setTimeout(() => saveToBackendNow(), 250);
     }
   }, [
     screen,
@@ -775,6 +783,33 @@ export default function App() {
     reflections,
     focusHistory,
   ]);
+
+  // Flush a pending save when the tab is hidden or closed, so a quick refresh
+  // right after a change still reaches the server.
+  useEffect(() => {
+    const flush = () => {
+      const body = pendingSaveBodyRef.current;
+      const token = backendTokenRef.current;
+      if (!body || !token || saveInFlightRef.current) return;
+      pendingSaveBodyRef.current = null;
+      try {
+        fetch("/api/state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body,
+          keepalive: true,
+        }).catch(() => {});
+      } catch {
+        // Ignore: the page is going away.
+      }
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flush);
+    };
+  }, []);
 
   const fireReminderForHabit = useCallback(
     (habitId: string): boolean => {
@@ -932,6 +967,7 @@ export default function App() {
         durationMinutes: 25,
         completed: false,
         category: "work",
+        subTasks: [],
       },
       ...prev,
     ]);

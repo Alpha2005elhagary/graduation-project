@@ -43,7 +43,7 @@ public sealed class TaskService : ITaskService
                 task.TitleAr,
                 task.TitleEn,
                 task.DurationMinutes,
-                task.ScheduledTime is null ? null : TimeOnly.Parse(task.ScheduledTime),
+                TimeParsing.ParseOrNull(task.ScheduledTime),
                 StateMappers.ParseTaskCategory(task.Category),
                 sortOrder: 0,
                 _clock.UtcNow);
@@ -52,7 +52,7 @@ public sealed class TaskService : ITaskService
             t.Completed = task.Completed;
             _db.Tasks.Add(t);
 
-            foreach (var s in task.SubTasks)
+            foreach (var s in task.SubTasks ?? [])
             {
                 _db.TaskSubTasks.Add(new TaskSubTask
                 {
@@ -97,7 +97,7 @@ public sealed class TaskService : ITaskService
         t.TitleAr = task.TitleAr;
         t.TitleEn = task.TitleEn;
         t.DurationMinutes = task.DurationMinutes;
-        t.ScheduledTime = task.ScheduledTime is null ? null : TimeOnly.Parse(task.ScheduledTime);
+        t.ScheduledTime = TimeParsing.ParseOrNull(task.ScheduledTime);
         t.Completed = task.Completed;
         t.Category = StateMappers.ParseTaskCategory(task.Category);
         t.UpdatedAt = _clock.UtcNow;

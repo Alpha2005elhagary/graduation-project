@@ -154,7 +154,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.Habits.Where(h => h.UserId == userId).ToListAsync(ct);
         _db.Habits.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var h in habits)
         {
@@ -211,7 +210,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.Tasks.Where(t => t.UserId == userId).ToListAsync(ct);
         _db.Tasks.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var t in tasks)
         {
@@ -222,7 +220,7 @@ public sealed class StateService : IStateService
                 TitleAr = t.TitleAr,
                 TitleEn = t.TitleEn,
                 DurationMinutes = t.DurationMinutes,
-                ScheduledTime = t.ScheduledTime is null ? null : TimeOnly.Parse(t.ScheduledTime),
+                ScheduledTime = TimeParsing.ParseOrNull(t.ScheduledTime),
                 Completed = t.Completed,
                 Category = StateMappers.ParseTaskCategory(t.Category),
                 SortOrder = 0,
@@ -231,7 +229,7 @@ public sealed class StateService : IStateService
             };
             _db.Tasks.Add(task);
 
-            foreach (var s in t.SubTasks)
+            foreach (var s in t.SubTasks ?? [])
             {
                 _db.TaskSubTasks.Add(new TaskSubTask
                 {
@@ -254,7 +252,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.HabitProofs.Where(p => p.UserId == userId).ToListAsync(ct);
         _db.HabitProofs.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var p in proofs)
         {
@@ -307,7 +304,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.Messages.Where(m => m.UserId == userId).ToListAsync(ct);
         _db.Messages.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var m in messages)
         {
@@ -343,7 +339,6 @@ public sealed class StateService : IStateService
 
         var old = await _db.HabitReminders.Where(r => r.UserId == userId).ToListAsync(ct);
         _db.HabitReminders.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var r in settings.Reminders)
         {
@@ -365,7 +360,7 @@ public sealed class StateService : IStateService
                 UserId = userId,
                 Enabled = r.Enabled,
                 PeakPeriod = Enum.Parse<Ma3ak.Domain.Enums.PeakPeriod>(r.PeakPeriod, true),
-                ReminderTime = TimeOnly.Parse(r.Time),
+                ReminderTime = TimeParsing.ParseOrDefault(r.Time, new TimeOnly(20, 0)),
                 SmartAdaptive = r.SmartAdaptive,
                 UpdatedAt = _clock.UtcNow,
             });
@@ -382,8 +377,8 @@ public sealed class StateService : IStateService
         }
 
         bs.Enabled = settings.Enabled;
-        bs.StartTime = TimeOnly.Parse(settings.StartTime);
-        bs.EndTime = TimeOnly.Parse(settings.EndTime);
+        bs.StartTime = TimeParsing.ParseOrDefault(settings.StartTime, new TimeOnly(22, 0));
+        bs.EndTime = TimeParsing.ParseOrDefault(settings.EndTime, new TimeOnly(7, 0));
         bs.MuteNonEmergency = settings.MuteNonEmergency;
         bs.WarmTintEnabled = settings.WarmTintEnabled;
         bs.ManualOverride = StateMappers.ParseBedtimeOverride(settings.ManualOverride);
@@ -394,7 +389,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.Notifications.Where(n => n.UserId == userId).ToListAsync(ct);
         _db.Notifications.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var n in notifications)
         {
@@ -424,7 +418,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.NotificationTriggers.Where(t => t.UserId == userId).ToListAsync(ct);
         _db.NotificationTriggers.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var k in keys)
         {
@@ -441,7 +434,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.Reflections.Where(r => r.UserId == userId).ToListAsync(ct);
         _db.Reflections.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var r in reflections)
         {
@@ -462,7 +454,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.FocusHistory.Where(f => f.UserId == userId).ToListAsync(ct);
         _db.FocusHistory.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var f in focus)
         {
@@ -481,7 +472,6 @@ public sealed class StateService : IStateService
     {
         var old = await _db.ChallengeParticipants.Where(c => c.UserId == userId).ToListAsync(ct);
         _db.ChallengeParticipants.RemoveRange(old);
-        await _db.SaveChangesAsync(ct);
 
         foreach (var cid in challengeIds)
         {

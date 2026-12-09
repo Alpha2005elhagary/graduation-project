@@ -57,7 +57,7 @@ public sealed class SettingsService : ISettingsService
                     UserId = userId,
                     Enabled = r.Enabled,
                     PeakPeriod = Enum.Parse<Ma3ak.Domain.Enums.PeakPeriod>(r.PeakPeriod, true),
-                    ReminderTime = TimeOnly.Parse(r.Time),
+                    ReminderTime = TimeParsing.ParseOrDefault(r.Time, new TimeOnly(20, 0)),
                     SmartAdaptive = r.SmartAdaptive,
                     UpdatedAt = _clock.UtcNow,
                 });
@@ -91,8 +91,8 @@ public sealed class SettingsService : ISettingsService
         try
         {
             bs.Enabled = settings.Enabled;
-            bs.StartTime = TimeOnly.Parse(settings.StartTime);
-            bs.EndTime = TimeOnly.Parse(settings.EndTime);
+            bs.StartTime = TimeParsing.ParseOrDefault(settings.StartTime, new TimeOnly(22, 0));
+            bs.EndTime = TimeParsing.ParseOrDefault(settings.EndTime, new TimeOnly(7, 0));
             bs.MuteNonEmergency = settings.MuteNonEmergency;
             bs.WarmTintEnabled = settings.WarmTintEnabled;
             bs.ManualOverride = StateMappers.ParseBedtimeOverride(settings.ManualOverride);

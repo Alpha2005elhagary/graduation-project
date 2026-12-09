@@ -1,8 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace Ma3ak.Web.Controllers;
 
@@ -12,9 +18,20 @@ namespace Ma3ak.Web.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/coach")]
+
+
 [AllowAnonymous]
 public sealed class CoachController : ControllerBase
 {
+    private readonly IHttpClientFactory _httpFactory;
+    private readonly ILogger<CoachController> _logger;
+
+    public CoachController(IHttpClientFactory httpFactory, ILogger<CoachController> logger)
+    {
+        _httpFactory = httpFactory;
+        _logger = logger;
+    }
+
     public sealed record CoachHabit(
         string? Name,
         string? Type,
@@ -204,15 +221,87 @@ public sealed class CoachController : ControllerBase
     }
 
     [HttpPost("tts")]
-    public IActionResult Tts([FromBody] TtsRequest request)
+    public async Task<IActionResult> Tts([FromBody] TtsRequest request, CancellationToken ct)
     {
         var text = (request.Text ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(text))
         {
             return BadRequest(new { error = "Text is required for TTS." });
         }
-        // No TTS provider configured on the server -> client uses browser speech synthesis.
+
+        var lang = string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ar";
+
+        try
+        {
+            var audio = await SynthesizeAsync(text, lang, ct);
+            if (audio.Length > 0)
+            {
+                return Ok(new
+                {
+                    audioBase64 = Convert.ToBase64String(audio),
+                    mimeType = "audio/mpeg",
+                });
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            _logger.LogWarning(ex, "TTS synthesis failed");
+        }
+
+        // Nothing from the server -> the client falls back to browser speech synthesis.
         return Ok(new { localFallback = true });
+    }
+
+    /// <summary>
+    /// يحوّل النص لصوت MP3 بخدمة قراءة مجانية (من غير مفتاح). النص الطويل
+    /// بيتقسم لجمل قصيرة والملفات بتتلزق ورا بعضها في ملف صوتي واحد.
+    /// </summary>
+    private async Task<byte[]> SynthesizeAsync(string text, string lang, CancellationToken ct)
+    {
+        using var memory = new MemoryStream();
+        foreach (var chunk in SplitForSpeech(text))
+        {
+            var url =
+                "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + lang +
+                "&q=" + Uri.EscapeDataString(chunk);
+
+            using var http = _httpFactory.CreateClient();
+            http.Timeout = TimeSpan.FromSeconds(15);
+            http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
+
+            using var response = await http.GetAsync(url, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException($"TTS returned {(int)response.StatusCode}.");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            await stream.CopyToAsync(memory, ct);
+        }
+
+        return memory.ToArray();
+    }
+
+    /// <summary>يقسم النص لجزئيات ~180 حرف عند علامات الترقيم.</summary>
+    private static IEnumerable<string> SplitForSpeech(string text, int max = 180)
+    {
+        var clean = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        while (clean.Length > max)
+        {
+            var cut = clean.LastIndexOfAny(['.', '!', '؟', '?', '،', ',', ' '], max - 1);
+            if (cut <= 20)
+            {
+                cut = max - 1;
+            }
+
+            yield return clean[..(cut + 1)].Trim();
+            clean = clean[(cut + 1)..].Trim();
+        }
+
+        if (clean.Length > 0)
+        {
+            yield return clean;
+        }
     }
 
     [HttpPost("transcribe")]

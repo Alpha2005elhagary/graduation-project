@@ -35,7 +35,8 @@ public sealed record TaskItemDto(
     string? ScheduledTime,
     bool Completed,
     string Category,
-    List<SubTaskItemDto> SubTasks);
+    // Optional: quick-added tasks arrive without sub-tasks.
+    List<SubTaskItemDto>? SubTasks = null);
 
 public sealed record ChatMessageDto(string Id, string Role, string Content, string Timestamp);
 

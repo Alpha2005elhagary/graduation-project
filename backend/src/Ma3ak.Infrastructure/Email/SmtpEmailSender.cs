@@ -25,14 +25,24 @@ public sealed class SmtpEmailSender : IEmailSender
     public SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEmailSender> logger)
     {
         _logger = logger;
-        _host = configuration["SMTP__HOST"]?.Trim();
-        _user = configuration["SMTP__USER"]?.Trim();
-        _password = configuration["SMTP__PASSWORD"];
-        _from = configuration["SMTP__FROM"]?.Trim() ?? _user;
-        _fromName = configuration["SMTP__FROMNAME"]?.Trim() ?? "MA3AK";
+        _host = Read(configuration, "HOST");
+        _user = Read(configuration, "USER");
+        _password = Read(configuration, "PASSWORD");
+        _from = Read(configuration, "FROM") ?? _user;
+        _fromName = Read(configuration, "FROMNAME") ?? "MA3AK";
 
-        _port = int.TryParse(configuration["SMTP__PORT"], out var port) ? port : 465;
-        _useSsl = !bool.TryParse(configuration["SMTP__SSL"], out var ssl) || ssl;
+        _port = int.TryParse(Read(configuration, "PORT"), out var port) ? port : 465;
+        _useSsl = !bool.TryParse(Read(configuration, "SSL"), out var ssl) || ssl;
+    }
+
+    /// <summary>
+    /// .env keys are SMTP__HOST. ASP.NET turns env-var names with __ into the
+    /// nested key SMTP:HOST, so both spellings must be accepted.
+    /// </summary>
+    private static string? Read(IConfiguration configuration, string name)
+    {
+        var value = configuration[$"SMTP:{name}"] ?? configuration[$"SMTP__{name}"];
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     public bool IsConfigured =>

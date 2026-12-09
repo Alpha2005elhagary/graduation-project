@@ -145,6 +145,7 @@ export const ProfilingScreen: React.FC<ProfilingScreenProps> = ({
         <div className="mt-8 flex flex-col-reverse sm:flex-row items-center justify-between gap-4">
           <button
             type="button"
+            data-testid="profiling-skip-btn"
             onClick={onSkip}
             className="min-h-[44px] px-6 py-2.5 rounded-2xl text-sm font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition-colors whitespace-nowrap cursor-pointer"
           >
@@ -153,6 +154,7 @@ export const ProfilingScreen: React.FC<ProfilingScreenProps> = ({
 
           <button
             type="button"
+            data-testid="profiling-save-btn"
             onClick={() =>
               onSaveAndContinue(
                 text,

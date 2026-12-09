@@ -437,6 +437,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
 
           <button
             type="button"
+            data-testid="add-habit-btn"
             onClick={() => setAddOpen(true)}
             className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -1207,6 +1208,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
               <input
                 type="text"
                 required
+                data-testid="habit-name-input"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder={t.habits.newHabitNamePlaceholder}
@@ -1444,6 +1446,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
               </button>
               <button
                 type="submit"
+                data-testid="habit-save-btn"
                 className="min-h-[46px] px-8 rounded-2xl bg-gradient-to-r from-[#14B8A6] to-[#0D9488] hover:from-[#0D9488] hover:to-[#0F766E] text-white text-sm font-bold shadow-lg shadow-teal-500/25 hover:shadow-teal-500/35 transition-all cursor-pointer"
               >
                 {t.habits.saveBtn}

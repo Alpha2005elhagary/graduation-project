@@ -20,3 +20,8 @@ database/*.sql.bak
 # AI Studio artifacts
 .aistudio/
 web/.aistudio/
+
+# Playwright artifacts
+web/test-results/
+web/playwright-report/
+web/blob-report/

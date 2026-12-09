@@ -1,64 +1,177 @@
 # Ma3ak — تطبيق دعم التخلص من العادات (مشروع التخرج)
 
-تطبيق ويب لدعم المستخدمين في التخلص من العادات السلبية
-وبناء عادات إيجابية، مع مدرب ذكي، تحليلات، تأملات، تحديات مجتمعية،
-وإثباتات (proofs) بالصور.
+تطبيق ويب يساعد المستخدم على ترك عادة سلبية أو بناء عادة إيجابية:
+تسجيل يومي، سلسلة أيام (streak)، مهام وتركيز، تأملات، تحديات، إثباتات بالصور،
+ومدرب يرد على المستخدم. التوقيت كله محسوب على **أفريقيا/القاهرة**.
 
-## هيكل المشروع
+---
+
+## 1. هيكل المشروع
 
 ```
 .
-├── web/        # الواجهة (React + TypeScript + Vite) — remix-ma3ak
-├── backend/    # الـ API (.NET 10, MVC, Clean Architecture)
-└── database/   # مخطط Supabase (schema.sql) + ERD (.drawio)
+├── web/        # الواجهة — React 19 + TypeScript + Vite + Tailwind
+├── backend/    # الـ API — .NET 10 / ASP.NET Core / Clean Architecture
+└── database/   # مخطط Supabase (schema.sql) + ERD
 ```
 
-## قاعدة البيانات (Supabase)
+### طبقات الباك اند
 
-- الملف `database/schema.sql` — ١٧ جدولاً + RLS + triggers + Storage bucket `proofs` + seed.
-- نفّذه مرة واحدة في Supabase → SQL Editor.
-- الـ ERD المصحّح: `database/ma3ak_erd_v2.drawio`.
+| المشروع | المسؤولية |
+|---|---|
+| `Ma3ak.Domain` | الكيانات والقواعد (مثال: حساب الـ streak) — لا تعرف قاعدة بيانات ولا HTTP |
+| `Ma3ak.Application` | الخدمات والواجهات (Interfaces) والـ DTOs |
+| `Ma3ak.Infrastructure` | EF Core + PostgreSQL، Supabase Auth، SMTP، الخدمة الخلفية للتذكيرات |
+| `Ma3ak.Web` | الـ Controllers، المصادقة، السواجر، وتقديم ملفات الواجهة |
+| `Ma3ak.Tests` | اختبارات الوحدة |
 
-## الواجهة (web)
+---
+
+## 2. التشغيل السريع
+
+### الباك اند
+
+```bash
+cd backend
+cp .env.example .env      # واملأ القيم
+dotnet run --project src/Ma3ak.Web          # http://localhost:5080
+```
+
+- السواجر (في التطوير): `http://localhost:5080/swagger`
+- فحص الصحة: `GET /api/health`
+
+### الواجهة
 
 ```bash
 cd web
 npm install
-npm run dev
+npm run dev                 # تطوير على 127.0.0.1:5173
+npm run build               # بيلد للإنتاج
 ```
 
-## الـ Backend (backend) — Code First
+لبناء الواجهة داخل السيرفر: `npm run build` ثم انسخ `dist/` إلى
+`backend/src/Ma3ak.Web/wwwroot/app/`.
 
-المشروع يتبع **Code First**: الكيانات (Entities) هي مصدر الحقيقة،
-والجداول تُنشأ/تُحدّث عبر EF Core Migrations.
+---
+
+## 3. متغيرات البيئة (`backend/.env`)
+
+| المتغير | إلزامي | الغرض |
+|---|---|---|
+| `ConnectionStrings__Ma3ak` | نعم | اتصال PostgreSQL (Supabase) |
+| `Supabase__Url` | نعم | رابط مشروع Supabase |
+| `Supabase__JwtSecret` | نعم | للتحقق من توكن المستخدم |
+| `Supabase__ServiceRoleKey` | نعم | إنشاء الحسابات وتغيير كلمات المرور |
+| `SMTP__HOST` / `SMTP__PORT` / `SMTP__SSL` | لا | سيرفر الإيميل |
+| `SMTP__USER` / `SMTP__PASSWORD` / `SMTP__FROM` | لا | بيانات الإرسال |
+| `SMTP__FROMNAME` | لا | الاسم الظاهر للمستلم (افتراضي `MA3AK`) |
+| `REMINDERS__ENABLED` | لا | تشغيل خدمة التذكيرات (افتراضي `true`) |
+| `REMINDERS__EMAILENABLED` | لا | إرسال التذكيرات بالإيميل (افتراضي `true`) |
+| `REMINDERS__INTERVALMINUTES` | لا | كل كام دقيقة تفحص (افتراضي `5`) |
+| `REMINDERS__WINDOWMINUTES` | لا | لو فات الموعد أكتر من كذا دقيقة يتجاهله (افتراضي `60`) |
+
+`backend/.env` مستثنى من Git. لا تضع أي سر في الكود أو في الـ commits.
+
+بدون SMTP: تطبيق "نسيت كلمة المرور" بيرجع الكود في الاستجابة (`previewOtp`)
+في وضع التطوير فقط، عشان الاختبار يفضل ممكن.
+
+---
+
+## 4. الـ API
+
+كل المسارات تحت `/api`. المسارات المحمية تحتاج `Authorization: Bearer <supabase access token>`.
+
+### المصادقة — `/api/auth`
+| الطريقة | المسار | الوصف |
+|---|---|---|
+| POST | `/register` | إنشاء حساب (مؤكد تلقائياً) وإرجاع جلسة |
+| POST | `/login` | تسجيل دخول |
+| POST | `/forgot-password` | يرسل كود 6 أرقام على الإيميل |
+| POST | `/reset-password` | يتحقق من الكود ويعيّن كلمة مرور جديدة |
+| POST | `/change-password` | تغيير كلمة المرور من داخل التطبيق (محمي) |
+| GET | `/whoami` | بيانات المستخدم من التوكن (محمي) |
+
+### الحالة والعادات
+| الطريقة | المسار | الوصف |
+|---|---|---|
+| GET/PUT | `/state` | قراءة/حفظ الحالة الكاملة للمستخدم |
+| GET/POST | `/habits` | كل العادات / إضافة عادة |
+| PUT/DELETE | `/habits/{id}` | تعديل/حذف عادة |
+| POST | `/habits/{id}/checkins` | تسجيل يومي |
+| POST | `/habits/goal-recommendation` | اقتراح مدة الهدف |
+| POST | `/habits/verify-proof` | فحص صورة الإثبات (انظر الحدود) |
+
+### الباقي (مجموعات)
+- `/api/tasks` — المهام والمهام الفرعية.
+- `/api/reflections` — التأمل اليومي.
+- `/api/focus` — جلسات التركيز.
+- `/api/challenges` — التحديات الجماعية.
+- `/api/progress` — التحليلات (`/analyze`).
+- `/api/notifications` — الإشعارات والمفاتيح المُطلقة.
+- `/api/settings` — إعدادات الإشعارات والنوم.
+- `/api/me` — الملف الشخصي.
+- `/api/proofs` — الإثباتات المخزنة.
+- `/api/coach` — المدرب: `insight`, `chat`, `tts`, `transcribe`, `reflection-summary`, `weekly-summary`.
+- `/api/health` — فحص الصحة.
+
+---
+
+## 5. التذكيرات (خدمة خلفية)
+
+`DailyReminderService` بيشتغل جوه السيرفر كل `REMINDERS__INTERVALMINUTES` دقيقة:
+
+1. بيقرا تذكيرات العادات المحفوظة (`HabitReminders`).
+2. يختار اللي وقتها عدّى (في نطاق `REMINDERS__WINDOWMINUTES`).
+3. يستثني: العادة المؤرشفة، اللي اتسجلت النهاردة، اللي اتبعتلها تذكير النهاردة،
+   والمستخدم اللي قافل الإشعارات، والتذكير المؤجل (snooze).
+4. يعمل إشعار جوه التطبيق، ولو `REMINDERS__EMAILENABLED=true` يبعت إيميل واحد
+   لكل مستخدم فيه كل عاداته المتأخرة.
+
+قرار "مستحق دلوقتي؟" في `ReminderWindow.IsDue` ومغطّى باختبارات.
+
+---
+
+## 6. الاختبارات
+
+```bash
+cd backend && dotnet test Ma3ak.slnx        # 29 اختبار
+cd web && npm run test                       # 20 اختبار
+cd web && E2E_EMAIL=... E2E_PASSWORD=... npx playwright test   # E2E حقيقي
+```
+
+اختبار E2E بيدخل بحساب حقيقي على السيرفر المبني، يضيف عادة، يعمل refresh،
+يتأكد إن العادة لسه موجودة، وبعدين يمسحها.
+
+---
+
+## 7. قاعدة البيانات (Supabase)
+
+- `database/schema.sql` — 17 جدولاً + RLS + triggers + Storage bucket `proofs` + seed.
+- الـ ERD: `database/ma3ak_erd_v2.drawio`.
+- المشروع **Code First**: الكيانات مصدر الحقيقة، والجداول بتتحدّث بـ EF Core Migrations.
 
 ```bash
 cd backend
-# 1) توليد migration (بعد تغيير كيان)
 dotnet ef migrations add <Name> \
   --project src/Ma3ak.Infrastructure/Ma3ak.Infrastructure.csproj \
-  --startup-project src/Ma3ak.Web/Ma3ak.Web.csproj \
-  --context AppDbContext
+  --startup-project src/Ma3ak.Web/Ma3ak.Web.csproj --context AppDbContext
 
-# 2) تطبيق على Supabase
 dotnet ef database update \
   --project src/Ma3ak.Infrastructure/Ma3ak.Infrastructure.csproj \
-  --startup-project src/Ma3ak.Web/Ma3ak.Web.csproj \
-  --context AppDbContext
-
-# 3) للـ Supabase-specific (RLS, triggers, storage, seed):
-#    شغّل database/schema.sql (idempotent) في SQL Editor
-
-# 4) لقاعدة بيانات موجودة (schema.sql) — علّم migration كـ baseline:
-#    شغّل database/baseline.sql في SQL Editor
+  --startup-project src/Ma3ak.Web/Ma3ak.Web.csproj --context AppDbContext
 ```
 
-`dotnet build`
-`dotnet run --project src/Ma3ak.Web`
+---
 
-### متغيرات البيئة
-انسخ `backend/.env.example` إلى `backend/.env` وعبّئ:
-`ConnectionStrings__Ma3ak`, `Supabase__Url`, `Supabase__JwtSecret`.
+## 8. حدود معروفة
+
+| البند | الحالة |
+|---|---|
+| المدرب الذكي | قواعد مكتوبة في `CoachController` — بدون موديل خارجي |
+| فحص صورة الإثبات | بيرجع `localFallback`؛ الفحص الفعلي في المتصفح إن وُجد |
+| الصوت (TTS/تحويل الكلام) | على المتصفح، مش على السيرفر |
+| النشر (Deployment) | خارج نطاق التسليم الحالي |
 
 ---
+
 مشروع تخرج — Alpha2005elhagary

@@ -17,6 +17,11 @@ public sealed record ResetPasswordRequest(
     string NewPassword,
     string? Lang = null);
 
+public sealed record ChangePasswordRequest(
+    string CurrentPassword,
+    string NewPassword,
+    string? Lang = null);
+
 public sealed record AuthUserDto(
     string Id,
     string Email,

@@ -125,6 +125,64 @@ public sealed class AuthController : ControllerBase
         return Ok(new { ok = true });
     }
 
+    /// <summary>
+    /// يغيّر كلمة المرور للمستخدم الحالي. لازم يبعت كلمة المرور القديمة،
+    /// والسيرفر يتأكد منها بتسجيل دخول حقيقي قبل التغيير.
+    /// </summary>
+    [HttpPost("change-password")]
+    [Authorize]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ChangePasswordRequest request,
+        CancellationToken ct)
+    {
+        var arabic = !string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase);
+        var email = _currentUser.Email;
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return Unauthorized(new { ok = false, error = arabic ? "لازم تسجل دخول أول." : "Sign in first." });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.CurrentPassword) || string.IsNullOrWhiteSpace(request.NewPassword))
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = arabic ? "كلمة المرور الحالية والجديدة مطلوبتان." : "Current and new password are required.",
+            });
+        }
+
+        if (string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = arabic ? "كلمة المرور الجديدة لازم تكون مختلفة." : "The new password must be different.",
+            });
+        }
+
+        var check = await _auth.LoginAsync(new LoginRequest(email, request.CurrentPassword), ct);
+        if (!check.IsSuccess)
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = arabic ? "كلمة المرور الحالية غير صحيحة." : "The current password is wrong.",
+            });
+        }
+
+        var updated = await _auth.UpdatePasswordAsync(email, request.NewPassword, request.Lang, ct);
+        if (!updated.IsSuccess)
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = updated.Error?.Message ?? (arabic ? "تعذر تغيير كلمة المرور." : "Could not change the password."),
+            });
+        }
+
+        return Ok(new { ok = true });
+    }
+
     /// <summary>يتحقق من التوكن ويعيد هوية المستخدم — يثبت الـ authentication و authorization.</summary>
     [HttpGet("whoami")]
     [Authorize]

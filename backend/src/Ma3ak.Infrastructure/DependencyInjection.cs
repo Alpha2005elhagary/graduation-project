@@ -43,6 +43,11 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<ICurrentUser, CurrentUser>();
         services.AddSingleton<IClock, SystemClock>();
 
+        // Daily habit reminders: in-app notification + email, on Cairo time.
+        services.Configure<Ma3ak.Application.Features.Notifications.ReminderOptions>(
+            configuration.GetSection("Reminders"));
+        services.AddHostedService<Ma3ak.Infrastructure.Reminders.DailyReminderService>();
+
         return services;
     }
 }

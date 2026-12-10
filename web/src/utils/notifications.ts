@@ -8,7 +8,7 @@ import {
   SmartNotification,
 } from "../types";
 import { formatStreakDays } from "../i18n";
-import { formatTime, getUserTimeZone, getCurrentHour } from "./timezone";
+import { formatTime, getUserTimeZone, getCurrentHour, nextHourInCairo } from "./timezone";
 
 export const DEFAULT_TIME_FOR_PERIOD: Record<PeakPeriod, string> = {
   morning: "07:30",
@@ -69,12 +69,14 @@ export function createDefaultReminderForHabit(habit: Habit): HabitReminder {
   const existing = DEFAULT_HABIT_REMINDERS.find((r) => r.habitId === habit.id);
   if (existing) return existing;
 
-  const isQuit = habit.type === "quit";
+  // Never suggest a time that already passed: at 02:11 a new habit is due at
+  // 03:00, not at 08:30 in the morning.
+  const time = nextHourInCairo();
   return {
     habitId: habit.id,
     enabled: true,
-    peakPeriod: isQuit ? "evening" : "morning",
-    time: isQuit ? "20:00" : "08:30",
+    peakPeriod: inferPeakPeriodFromTime(time),
+    time,
     smartAdaptive: true,
   };
 }

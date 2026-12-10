@@ -30,6 +30,40 @@ export function getCurrentHour(_tz?: string, at: Date = new Date()): number {
   return hourPart ? parseInt(hourPart.value, 10) : at.getHours();
 }
 
+/** The next full hour in Cairo time, so a new habit never suggests a past time. */
+export function nextHourInCairo(now: Date = new Date()): string {
+  const hour = (getCurrentHour(undefined, now) + 1) % 24;
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+/**
+ * A check-in saved by the server comes back as an ISO date, so it is shown as
+ * "today · 02:11 ص" in Cairo time. Old check-ins keep their ready-made text.
+ */
+export function formatCheckInTime(value: string, lang: "ar" | "en"): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return value;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+
+  const dayKey = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: EGYPT_TIMEZONE,
+  }).format(date);
+  const time = formatTime(date, lang);
+  if (dayKey === getTodayDateKey()) {
+    return `${lang === "ar" ? "اليوم" : "Today"} · ${time}`;
+  }
+
+  const shortDate = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
+    day: "numeric",
+    month: "short",
+    timeZone: EGYPT_TIMEZONE,
+  }).format(date);
+  return `${shortDate} · ${time}`;
+}
+
 /**
  * Chat bubbles store real ISO timestamps so a reload keeps the right order and
  * time. Old messages may still hold ready-made text, which is shown as it is.

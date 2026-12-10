@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Habit, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
+import { formatCheckInTime } from "../utils/timezone";
 
 export const MILESTONE_THRESHOLDS = [25, 50, 75, 100] as const;
 
@@ -352,7 +353,7 @@ export const HabitDetailsModal: React.FC<HabitDetailsModalProps> = ({
                           ·
                         </span>{" "}
                         <span className="text-slate-500 dark:text-slate-400 font-normal tabular-nums">
-                          {ci.timestamp}
+                          {formatCheckInTime(ci.timestamp, lang)}
                         </span>
                       </div>
                       {ci.note && (

@@ -30,6 +30,7 @@ import {
 import { TRANSLATIONS } from "../i18n";
 import {
   DEFAULT_TIME_FOR_PERIOD,
+  createDefaultReminderForHabit,
   inferPeakPeriodFromTime,
 } from "../utils/notifications";
 
@@ -782,15 +783,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               {habits
                 .filter((h) => !h.archived)
                 .map((habit) => {
-                  const reminder = notificationSettings.reminders.find(
-                    (r) => r.habitId === habit.id
-                  ) ?? {
-                    habitId: habit.id,
-                    enabled: true,
-                    peakPeriod: habit.type === "quit" ? "evening" : "morning",
-                    time: habit.type === "quit" ? "20:00" : "08:00",
-                    smartAdaptive: true,
-                  };
+                  const reminder =
+                    notificationSettings.reminders.find((r) => r.habitId === habit.id) ??
+                    createDefaultReminderForHabit(habit);
 
                   const isDisabled = !notificationSettings.globalEnabled;
 

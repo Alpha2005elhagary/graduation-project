@@ -360,6 +360,9 @@ public sealed class StateService : IStateService
         ns.SoundEnabled = settings.SoundEnabled;
         ns.UpdatedAt = _clock.UtcNow;
 
+        // habit_reminders allows one row per habit, so a repeated reminder would
+        // fail the whole save.
+        var seenHabitIds = new HashSet<Guid>();
         foreach (var r in settings.Reminders)
         {
             // Skip reminders for habits the client no longer sends (avoids FK failures).
@@ -368,7 +371,7 @@ public sealed class StateService : IStateService
                 : habitIdMap.TryGetValue(r.HabitId ?? string.Empty, out var mappedReminderHabitId)
                     ? mappedReminderHabitId
                     : Guid.Empty;
-            if (!habitIds.Contains(reminderHabitId))
+            if (!habitIds.Contains(reminderHabitId) || !seenHabitIds.Add(reminderHabitId))
             {
                 continue;
             }

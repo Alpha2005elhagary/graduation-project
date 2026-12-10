@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Habit, HabitCheckIn, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
+import { formatCheckInTime } from "../utils/timezone";
 
 interface HabitCalendarProps {
   lang: Language;
@@ -519,7 +520,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
                               <p>{ci.note}</p>
                               {ci.timestamp && (
                                 <span className="block mt-1 text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-                                  {ci.timestamp}
+                                  {formatCheckInTime(ci.timestamp, lang)}
                                 </span>
                               )}
                             </div>

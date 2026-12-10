@@ -192,6 +192,24 @@ const INITIAL_INSIGHT: AIInsight = {
     "Evening hours often trigger smoking cravings after a busy day. Take 3 minutes for a calming breathing reset now.",
 };
 
+// Two bubbles with the same id make React and delete-by-id hit both, so every
+// message from storage or the server gets a unique id.
+function withUniqueMessageIds(list: ChatMessage[]): ChatMessage[] {
+  const seen = new Set<string>();
+  return list.map((msg) => {
+    if (msg.id && !seen.has(msg.id)) {
+      seen.add(msg.id);
+      return msg;
+    }
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `msg-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+    seen.add(id);
+    return { ...msg, id };
+  });
+}
+
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "m-1",
@@ -350,7 +368,7 @@ function loadInitialState(): PersistedState {
         tasks: loadedTasks,
         habitProofs: normalizeHabitProofs(loadedHabits, parsed.habitProofs),
         insight: parsed.insight ?? INITIAL_INSIGHT,
-        messages: parsed.messages ?? INITIAL_MESSAGES,
+        messages: withUniqueMessageIds(parsed.messages ?? INITIAL_MESSAGES),
         notificationSettings: loadedNotifSettings,
         bedtimeSettings: {
           ...INITIAL_BEDTIME_SETTINGS,
@@ -700,7 +718,7 @@ export default function App() {
         setTasks(state.tasks ?? []);
         setHabitProofs(state.habitProofs ?? []);
         setInsight(state.insight ?? INITIAL_INSIGHT);
-        setMessages(state.messages ?? []);
+        setMessages(withUniqueMessageIds(state.messages ?? []));
         setNotificationSettings(state.notificationSettings ?? INITIAL_NOTIFICATION_SETTINGS);
         setBedtimeSettings(state.bedtimeSettings ?? INITIAL_BEDTIME_SETTINGS);
         setNotifications(state.notifications ?? []);
@@ -723,7 +741,7 @@ export default function App() {
               setTasks(stored.tasks ?? []);
               setHabitProofs(stored.habitProofs ?? []);
               setInsight(stored.insight ?? INITIAL_INSIGHT);
-              setMessages(stored.messages ?? []);
+              setMessages(withUniqueMessageIds(stored.messages ?? []));
               setNotificationSettings(
                 stored.notificationSettings ?? INITIAL_NOTIFICATION_SETTINGS
               );
@@ -1145,13 +1163,9 @@ export default function App() {
               mood,
               craving,
               note: note || undefined,
-              dateKey: (() => {
-                const now = new Date();
-                return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-                  2,
-                  "0"
-                )}-${String(now.getDate()).padStart(2, "0")}`;
-              })(),
+              // Cairo date, not the device date, so a late-night check-in lands
+              // on the right day.
+              dateKey: getTodayDateKeyTZ(timeZone),
               loggedHour: getCurrentHour(timeZone),
               timestamp: formatTime(new Date(), lang === "ar" ? "ar" : "en", timeZone),
             },
@@ -1292,7 +1306,9 @@ export default function App() {
     ]);
     setNotificationSettings((prev) => ({
       ...prev,
-      reminders: [...prev.reminders, createDefaultReminderForHabit(newHabit)],
+      reminders: prev.reminders.some((r) => r.habitId === newHabit.id)
+        ? prev.reminders
+        : [...prev.reminders, createDefaultReminderForHabit(newHabit)],
     }));
   };
 
@@ -1392,7 +1408,18 @@ export default function App() {
   };
 
   const handleDeleteMessage = (id: string) => {
-    setMessages((prev) => prev.filter((m) => m.id !== id));
+    // Remove exactly one bubble. A coach reply must survive deleting the
+    // message that asked for it.
+    setMessages((prev) => {
+      let removed = false;
+      return prev.filter((m) => {
+        if (!removed && m.id === id) {
+          removed = true;
+          return false;
+        }
+        return true;
+      });
+    });
   };
 
   const handleEditMessage = (id: string, nextContent: string) => {

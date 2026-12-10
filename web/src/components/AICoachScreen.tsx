@@ -38,7 +38,6 @@ interface AICoachScreenProps {
   messages: ChatMessage[];
   onAddMessage: (msg: ChatMessage) => void;
   onClearChat: () => void;
-  onDeleteMessage: (id: string) => void;
   onEditMessage: (id: string, nextContent: string) => void;
 }
 
@@ -97,7 +96,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
   messages,
   onAddMessage,
   onClearChat,
-  onDeleteMessage,
   onEditMessage,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -832,27 +830,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isSpeakingThis) stopPlayback();
-                        if (isEditingThis) {
-                          setEditingId(null);
-                          setEditingText("");
-                        }
-                        onDeleteMessage(msg.id);
-                      }}
-                      aria-label={t.coach.deleteMessageLabel}
-                      title={t.coach.deleteMessageLabel}
-                      className={`min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                        isAI
-                          ? "text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                          : "text-blue-100 hover:text-white hover:bg-white/15"
-                      }`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
                   </div>
                 </div>
               </div>

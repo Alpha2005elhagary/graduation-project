@@ -30,12 +30,6 @@ export function getCurrentHour(_tz?: string, at: Date = new Date()): number {
   return hourPart ? parseInt(hourPart.value, 10) : at.getHours();
 }
 
-/** The next full hour in Cairo time, so a new habit never suggests a past time. */
-export function nextHourInCairo(now: Date = new Date()): string {
-  const hour = (getCurrentHour(undefined, now) + 1) % 24;
-  return `${String(hour).padStart(2, "0")}:00`;
-}
-
 /**
  * A check-in saved by the server comes back as an ISO date, so it is shown as
  * "today · 02:11 ص" in Cairo time. Old check-ins keep their ready-made text.

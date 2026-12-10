@@ -1407,21 +1407,6 @@ export default function App() {
     setMessages([]);
   };
 
-  const handleDeleteMessage = (id: string) => {
-    // Remove exactly one bubble. A coach reply must survive deleting the
-    // message that asked for it.
-    setMessages((prev) => {
-      let removed = false;
-      return prev.filter((m) => {
-        if (!removed && m.id === id) {
-          removed = true;
-          return false;
-        }
-        return true;
-      });
-    });
-  };
-
   const handleEditMessage = (id: string, nextContent: string) => {
     setMessages((prev) =>
       prev.map((m) =>
@@ -1751,7 +1736,6 @@ export default function App() {
             messages={messages}
             onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
             onClearChat={handleClearChat}
-            onDeleteMessage={handleDeleteMessage}
             onEditMessage={handleEditMessage}
           />
         )}

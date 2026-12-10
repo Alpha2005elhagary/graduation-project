@@ -566,6 +566,8 @@ export const TRANSLATIONS = {
       saveEditLabel: "حفظ التعديل",
       cancelEditLabel: "إلغاء",
       emptyChatNotice: "أنا معاك. اسألني عن أي حاجة تخص عاداتك وأنا أرد عليك. المحادثة كلها بتتحفظ تلقائياً.",
+      voiceNeedsChrome: "تحويل الصوت لكلام بيشتغل في Chrome أو Edge. افتح الموقع فيهم، أو اكتب رسالتك.",
+      voiceNotAllowed: "المتصفح مش مسموحله بالميكروفون. اضغط أيقونة القفل في العنوان واسمح بالميكروفون.",
     },
     settings: {
       title: "الإعدادات",
@@ -1333,6 +1335,8 @@ export const TRANSLATIONS = {
       saveEditLabel: "Save edit",
       cancelEditLabel: "Cancel",
       emptyChatNotice: "I am with you. Ask me anything about your habits and I will answer. The whole chat is saved for you.",
+      voiceNeedsChrome: "Voice-to-text works in Chrome or Edge. Open the site there, or type your message.",
+      voiceNotAllowed: "The browser blocked the microphone. Allow the microphone from the lock icon in the address bar.",
     },
     settings: {
       title: "Settings",

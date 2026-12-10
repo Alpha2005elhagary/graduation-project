@@ -46,7 +46,8 @@ interface SpeechRecognitionInstance {
   interimResults: boolean;
   continuous: boolean;
   onresult: ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
   start: () => void;
   stop: () => void;
 }
@@ -58,19 +59,6 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstance) | nul
     webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
   };
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = String(reader.result ?? "");
-      const idx = result.indexOf(",");
-      resolve(idx >= 0 ? result.slice(idx + 1) : result);
-    };
-    reader.onerror = () => reject(new Error("Audio read failed"));
-    reader.readAsDataURL(blob);
-  });
 }
 
 function pickBestSpeechVoice(
@@ -101,7 +89,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [liveTranscript, setLiveTranscript] = useState("");
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
@@ -110,9 +97,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
   const [editingText, setEditingText] = useState("");
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const liveTranscriptRef = useRef<string>("");
   const recordingTimerRef = useRef<number | null>(null);
@@ -131,7 +115,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isLoading, isTranscribing]);
+  }, [messages, isLoading]);
 
   // Preload browser SpeechSynthesis voices for smooth read-aloud replies
   useEffect(() => {
@@ -170,12 +154,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
         // Ignore stop errors
       }
       speechRecRef.current = null;
-    }
-    if (mediaStreamRef.current) {
-      for (const track of mediaStreamRef.current.getTracks()) {
-        track.stop();
-      }
-      mediaStreamRef.current = null;
     }
   }, []);
 
@@ -402,148 +380,83 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
   };
 
   const handleStopAndSendRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    } else if (speechRecRef.current) {
-      cleanupRecordingHandles();
-      setIsRecording(false);
-      const fallbackText = liveTranscriptRef.current.trim();
+    cleanupRecordingHandles();
+    setIsRecording(false);
+    // Give the browser a moment to hand over the last words.
+    window.setTimeout(() => {
+      const text = liveTranscriptRef.current.trim();
+      liveTranscriptRef.current = "";
       setLiveTranscript("");
-      void handleVoiceCommandText(fallbackText);
-    }
-  }, [cleanupRecordingHandles, handleVoiceCommandText]);
+      if (!text) {
+        setErrorMsg(t.coach.voiceEmptyTranscript);
+        return;
+      }
+      void handleVoiceCommandText(text);
+    }, 400);
+  }, [cleanupRecordingHandles, handleVoiceCommandText, t.coach.voiceEmptyTranscript]);
 
   const handleStartRecording = async () => {
-    if (isLoading || isTranscribing) return;
+    if (isLoading) return;
     setErrorMsg(null);
     stopPlayback();
     setLiveTranscript("");
     liveTranscriptRef.current = "";
 
     const SpeechRec = getSpeechRecognitionCtor();
-    if (SpeechRec) {
-      try {
-        const rec = new SpeechRec();
-        rec.lang = lang === "ar" ? "ar" : "en-US";
-        rec.interimResults = true;
-        rec.continuous = true;
-        rec.onresult = (event) => {
-          let combined = "";
-          for (let i = 0; i < event.results.length; i++) {
-            combined += `${event.results[i][0].transcript} `;
-          }
-          const cleaned = combined.trim();
-          liveTranscriptRef.current = cleaned;
-          setLiveTranscript(cleaned);
-        };
-        rec.onerror = () => {
-          // Audio recorder path still proceeds
-        };
-        rec.start();
-        speechRecRef.current = rec;
-      } catch {
-        speechRecRef.current = null;
-      }
+    if (!SpeechRec) {
+      // Firefox and Safari cannot turn speech into text, and the server has no
+      // paid speech-to-text key, so say it instead of recording nothing.
+      setErrorMsg(t.coach.voiceNeedsChrome);
+      return;
     }
 
-    if (
-      typeof navigator !== "undefined" &&
-      navigator.mediaDevices &&
-      typeof navigator.mediaDevices.getUserMedia === "function" &&
-      typeof MediaRecorder !== "undefined"
-    ) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaStreamRef.current = stream;
-
-        const mimeType = MediaRecorder.isTypeSupported("audio/webm")
-          ? "audio/webm"
-          : MediaRecorder.isTypeSupported("audio/mp4")
-          ? "audio/mp4"
-          : "";
-
-        const recorder = mimeType
-          ? new MediaRecorder(stream, { mimeType })
-          : new MediaRecorder(stream);
-
-        audioChunksRef.current = [];
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) {
-            audioChunksRef.current.push(ev.data);
-          }
-        };
-
-        recorder.onstop = async () => {
-          cleanupRecordingHandles();
-          setIsRecording(false);
-          setIsTranscribing(true);
-
-          try {
-            const actualMime = recorder.mimeType || mimeType || "audio/webm";
-            const blob = new Blob(audioChunksRef.current, { type: actualMime });
-            let finalText = "";
-
-            if (blob.size > 0) {
-              try {
-                const audioBase64 = await blobToBase64(blob);
-                const res = await fetch("/api/coach/transcribe", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    audioBase64,
-                    mimeType: actualMime,
-                    lang,
-                  }),
-                });
-                if (res.ok) {
-                  const data = (await res.json()) as { transcript?: string };
-                  finalText = data.transcript?.trim() ?? "";
-                }
-              } catch {
-                // Fall back to browser speech transcript if available
-              }
-            }
-
-            if (!finalText) {
-              finalText = liveTranscriptRef.current.trim();
-            }
-
-            setLiveTranscript("");
-            await handleVoiceCommandText(finalText);
-          } finally {
-            setIsTranscribing(false);
-          }
-        };
-
-        mediaRecorderRef.current = recorder;
-        recorder.start();
-        setIsRecording(true);
-        setRecordingSeconds(0);
-        recordingTimerRef.current = window.setInterval(() => {
-          setRecordingSeconds((s) => s + 1);
-        }, 1000);
-        return;
-      } catch {
-        if (speechRecRef.current) {
-          setIsRecording(true);
-          setRecordingSeconds(0);
-          recordingTimerRef.current = window.setInterval(() => {
-            setRecordingSeconds((s) => s + 1);
-          }, 1000);
-          return;
+    try {
+      const rec = new SpeechRec();
+      rec.lang = lang === "ar" ? "ar-EG" : "en-US";
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.onresult = (event) => {
+        const parts: string[] = [];
+        for (let i = 0; i < event.results.length; i += 1) {
+          parts.push(event.results[i][0].transcript);
         }
-      }
-    } else if (speechRecRef.current) {
+        const cleaned = parts.join(" ").replace(/\s+/g, " ").trim();
+        liveTranscriptRef.current = cleaned;
+        setLiveTranscript(cleaned);
+      };
+      rec.onerror = (event) => {
+        const code = event?.error ?? "";
+        cleanupRecordingHandles();
+        setIsRecording(false);
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          setErrorMsg(t.coach.voiceNotAllowed);
+        } else if (code === "no-speech") {
+          setErrorMsg(t.coach.voiceEmptyTranscript);
+        } else {
+          setErrorMsg(t.coach.voiceNeedsChrome);
+        }
+      };
+      // The browser may stop on its own after silence; never leave the UI
+      // stuck on "listening".
+      rec.onend = () => {
+        if (recordingTimerRef.current !== null) {
+          window.clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
+        }
+        speechRecRef.current = null;
+        setIsRecording(false);
+      };
+      rec.start();
+      speechRecRef.current = rec;
       setIsRecording(true);
       setRecordingSeconds(0);
       recordingTimerRef.current = window.setInterval(() => {
         setRecordingSeconds((s) => s + 1);
       }, 1000);
-      return;
+    } catch {
+      cleanupRecordingHandles();
+      setErrorMsg(t.coach.micNotSupported);
     }
-
-    cleanupRecordingHandles();
-    setErrorMsg(t.coach.micNotSupported);
   };
 
   const lastMessageIsUser = messages[messages.length - 1]?.role === "user";
@@ -812,15 +725,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
           </div>
         )}
 
-        {isTranscribing && (
-          <div className="flex items-center gap-3 justify-end">
-            <div className="rounded-2xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/60 px-4 py-3 text-sm text-[#0F766E] dark:text-teal-300 inline-flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{t.coach.transcribing}</span>
-            </div>
-          </div>
-        )}
-
         {isLoading && (
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-[#3B82F6]/15 text-[#3B82F6] flex items-center justify-center shrink-0">
@@ -919,7 +823,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={isLoading || isTranscribing}
+                  disabled={isLoading}
                   onClick={() => void handleStartRecording()}
                   className="min-h-[46px] w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] disabled:opacity-50 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap cursor-pointer"
                 >
@@ -933,7 +837,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
           <form onSubmit={handleSubmit} className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
-              disabled={isLoading || isTranscribing}
+              disabled={isLoading}
               onClick={() =>
                 isRecording
                   ? handleStopAndSendRecording()

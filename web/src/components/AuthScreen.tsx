@@ -16,7 +16,7 @@ import {
 import { Language, ThemeMode } from "../types";
 import { TRANSLATIONS } from "../i18n";
 import { Logo } from "./Logo";
-import { startGoogleSignIn, takeOAuthError } from "../supabaseAuth";
+import { startGoogleSignIn, storeRefreshToken, takeOAuthError } from "../supabaseAuth";
 
 // Mirrors the API/Supabase policy: 8+ chars with lowercase, uppercase, a digit
 // and a symbol.
@@ -132,12 +132,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         const data = (await res.json()) as {
           error?: string;
           accessToken?: string;
+          refreshToken?: string;
           user?: { firstName: string; lastName: string; email: string };
         };
         if (!res.ok || !data.user) {
           setErrorMsg(data.error || t.auth.invalidCredentialsError);
           return;
         }
+        // Keep the session alive after the 1-hour access token ends.
+        storeRefreshToken(data.refreshToken);
         onAuthenticated(
           data.user.firstName,
           data.user.lastName,
@@ -172,6 +175,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       const data = (await res.json()) as {
         error?: string;
         accessToken?: string;
+        refreshToken?: string;
         user?: { firstName: string; lastName: string; email: string };
       };
       if (!res.ok || !data.user) {
@@ -194,6 +198,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         data.user.lastName ||
         (data.user.email === "omar@ma3ak.app" ? defaultLastName : "");
 
+      // Keep the session alive after the 1-hour access token ends.
+      storeRefreshToken(data.refreshToken);
       onAuthenticated(
         resolvedFirst,
         resolvedLast,

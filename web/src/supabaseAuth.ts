@@ -10,6 +10,9 @@ export const SUPABASE_URL = "https://xsmurdfakyfxaztkohua.supabase.co";
 const APP_PATH = "/app/";
 
 export const TOKEN_KEY = "ma3ak_api_token";
+// The access token lives one hour. The refresh token keeps the session open
+// after that, so a user does not get signed out in the middle of the day.
+const REFRESH_KEY = "ma3ak_refresh_token";
 const PROFILE_KEY = "ma3ak_google_profile";
 const OAUTH_ERROR_KEY = "ma3ak_oauth_error";
 
@@ -95,9 +98,55 @@ export const consumeOAuthRedirect = (): {
 
   const profile = toProfile(decodeJwt(token));
   sessionStorage.setItem(TOKEN_KEY, token);
+  storeRefreshToken(hash.get("refresh_token"));
   sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   clearUrlSession();
   return { token, profile };
+};
+
+export const storeRefreshToken = (refreshToken: string | null | undefined) => {
+  try {
+    if (refreshToken) {
+      localStorage.setItem(REFRESH_KEY, refreshToken);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+/**
+ * Asks the server for a new access token. Returns null when the session is
+ * really over, so the app can show the sign-in screen again.
+ */
+export const refreshAccessToken = async (): Promise<string | null> => {
+  let refreshToken: string | null = null;
+  try {
+    refreshToken = localStorage.getItem(REFRESH_KEY);
+  } catch {
+    return null;
+  }
+  if (!refreshToken) return null;
+
+  try {
+    const res = await fetch("/api/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as {
+      accessToken?: string;
+      refreshToken?: string;
+    };
+    if (!data.accessToken) return null;
+
+    sessionStorage.setItem(TOKEN_KEY, data.accessToken);
+    storeRefreshToken(data.refreshToken ?? refreshToken);
+    return data.accessToken;
+  } catch {
+    return null;
+  }
 };
 
 export const getStoredProfile = (): GoogleProfile | null => {
@@ -119,6 +168,11 @@ export const signOutSupabase = async () => {
   const token = sessionStorage.getItem(TOKEN_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(PROFILE_KEY);
+  try {
+    localStorage.removeItem(REFRESH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
   if (!token) return;
   try {
     await fetch(`${SUPABASE_URL}/auth/v1/logout`, {

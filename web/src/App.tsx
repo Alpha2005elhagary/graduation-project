@@ -55,6 +55,7 @@ import { formatTime, getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTi
 import {
   consumeOAuthRedirect,
   getStoredProfile,
+  refreshAccessToken,
   signOutSupabase,
 } from "./supabaseAuth";
 
@@ -503,33 +504,48 @@ export default function App() {
     pendingSaveBodyRef.current = null;
     saveInFlightRef.current = true;
 
-    fetch("/api/state", {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${backendTokenRef.current}`,
-      },
-      body,
-    })
-      .then((res) => {
-        if (!res.ok) {
-          setBackendStatus("error");
-          return;
+    const finish = (ok: boolean) => {
+      saveInFlightRef.current = false;
+      if (!ok) setBackendStatus("error");
+      if (pendingSaveBodyRef.current !== null) {
+        saveToBackendNow();
+        return;
+      }
+      // The change is on the server only when nothing newer is waiting.
+      if (ok) {
+        try {
+          localStorage.removeItem(PENDING_SAVE_KEY);
+        } catch {
+          // Ignore storage errors
         }
-        // The change is on the server only when nothing newer is waiting.
-        if (pendingSaveBodyRef.current === null) {
-          try {
-            localStorage.removeItem(PENDING_SAVE_KEY);
-          } catch {
-            // Ignore storage errors
-          }
-        }
+      }
+    };
+
+    const put = (token: string, allowRefresh: boolean) => {
+      fetch("/api/state", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body,
       })
-      .catch(() => setBackendStatus("error"))
-      .finally(() => {
-        saveInFlightRef.current = false;
-        if (pendingSaveBodyRef.current !== null) saveToBackendNow();
-      });
+        .then(async (res) => {
+          // An old token must not throw the change away: get a new one and retry.
+          if (res.status === 401 && allowRefresh) {
+            const fresh = await refreshAccessToken();
+            if (fresh) {
+              backendTokenRef.current = fresh;
+              put(fresh, false);
+              return;
+            }
+          }
+          finish(res.ok);
+        })
+        .catch(() => finish(false));
+    };
+
+    put(backendTokenRef.current, true);
   }, []);
   const [activeToast, setActiveToast] = useState<SmartNotification | null>(null);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
@@ -660,12 +676,25 @@ export default function App() {
       }
     })();
 
-    fetch("/api/state", { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => {
-        if (res.status === 401) throw new Error("unauthorized");
-        if (!res.ok) throw new Error(`http ${res.status}`);
-        return res.json() as Promise<PersistedState>;
-      })
+    const loadState = async (
+      tokenValue: string,
+      allowRefresh: boolean
+    ): Promise<PersistedState> => {
+      const res = await fetch("/api/state", {
+        headers: { Authorization: `Bearer ${tokenValue}` },
+      });
+      if (res.status === 401 && allowRefresh) {
+        const fresh = await refreshAccessToken();
+        if (fresh) {
+          backendTokenRef.current = fresh;
+          return loadState(fresh, false);
+        }
+      }
+      if (!res.ok) throw new Error(`http ${res.status}`);
+      return (await res.json()) as PersistedState;
+    };
+
+    loadState(token, true)
       .then((state) => {
         const googleProfile = getStoredProfile();
         const remoteEmail = state.userEmail ?? "";

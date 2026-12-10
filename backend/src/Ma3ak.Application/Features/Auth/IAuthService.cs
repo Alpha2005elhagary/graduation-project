@@ -13,6 +13,9 @@ public interface IAuthService
     /// <summary>Creates the account (email already confirmed) and returns a session.</summary>
     Task<Result<AuthSessionDto>> RegisterAsync(RegisterRequest request, CancellationToken ct = default);
 
+    /// <summary>Keeps a signed-in session alive after the 1-hour access token ends.</summary>
+    Task<Result<AuthSessionDto>> RefreshAsync(string refreshToken, CancellationToken ct = default);
+
     Task<Result<AuthUserDto>> FindUserByEmailAsync(string email, CancellationToken ct = default);
 
     Task<Result<bool>> UpdatePasswordAsync(

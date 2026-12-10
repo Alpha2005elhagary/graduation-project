@@ -151,6 +151,60 @@ public sealed class SupabaseAuthService : IAuthService
             });
     }
 
+    public async Task<Result<AuthSessionDto>> RefreshAsync(string refreshToken, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken))
+        {
+            return Result<AuthSessionDto>.Failure("auth.invalid", "A refresh token is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(_options.Url) || string.IsNullOrWhiteSpace(_options.ServiceRoleKey))
+        {
+            return Result<AuthSessionDto>.Failure("auth.not_configured", "Supabase auth is not configured.");
+        }
+
+        using var message = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"{_options.Url.TrimEnd('/')}/auth/v1/token?grant_type=refresh_token")
+        {
+            Content = JsonContent.Create(new { refresh_token = refreshToken }),
+        };
+        AddServiceHeaders(message);
+
+        using var response = await _http.SendAsync(message, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            return Result<AuthSessionDto>.Failure("auth.refresh_failed", DescribeError(body));
+        }
+
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        var accessToken = root.TryGetProperty("access_token", out var at) ? at.GetString() ?? string.Empty : string.Empty;
+        if (string.IsNullOrWhiteSpace(accessToken))
+        {
+            return Result<AuthSessionDto>.Failure("auth.invalid_response", "No access token returned.");
+        }
+
+        var nextRefresh = root.TryGetProperty("refresh_token", out var rt) ? rt.GetString() ?? refreshToken : refreshToken;
+        var expiresIn = root.TryGetProperty("expires_in", out var ei) && ei.TryGetInt32(out var e) ? e : 3600;
+
+        var userId = string.Empty;
+        var email = string.Empty;
+        string? firstName = null;
+        string? lastName = null;
+        if (root.TryGetProperty("user", out var user))
+        {
+            userId = user.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty;
+            email = user.TryGetProperty("email", out var em) ? em.GetString() ?? string.Empty : string.Empty;
+            ReadNames(user, out firstName, out lastName);
+        }
+
+        return Result<AuthSessionDto>.Success(
+            new AuthSessionDto(accessToken, nextRefresh, "bearer", expiresIn,
+                new AuthUserDto(userId, email, firstName, lastName)));
+    }
+
     public async Task<Result<AuthUserDto>> FindUserByEmailAsync(string email, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_options.Url) || string.IsNullOrWhiteSpace(_options.ServiceRoleKey))

@@ -85,7 +85,7 @@ public sealed class StateService : IStateService
             ReplaceTasks(userId, state.Tasks);
             ReplaceProofs(userId, state.HabitProofs, habitIdMap, habitIds);
             await UpsertInsightAsync(userId, state.Insight, ct);
-            ReplaceMessages(userId, state.Messages);
+            await UpsertMessagesAsync(userId, state.Messages, ct);
             await UpsertNotificationSettingsAsync(userId, state.NotificationSettings, habitIdMap, habitIds, ct);
             await UpsertBedtimeAsync(userId, state.BedtimeSettings, ct);
             ReplaceNotifications(userId, state.Notifications);
@@ -119,7 +119,6 @@ public sealed class StateService : IStateService
             DELETE FROM habit_reminders WHERE user_id = {userId};
             DELETE FROM notifications WHERE user_id = {userId};
             DELETE FROM habits WHERE user_id = {userId};
-            DELETE FROM messages WHERE user_id = {userId};
             DELETE FROM notification_triggers WHERE user_id = {userId};
             DELETE FROM reflections WHERE user_id = {userId};
             DELETE FROM focus_history WHERE user_id = {userId};
@@ -326,15 +325,48 @@ public sealed class StateService : IStateService
         existing.UpdatedAt = _clock.UtcNow;
     }
 
-    private void ReplaceMessages(Guid userId, List<ChatMessageDto> messages)
+    /// <summary>
+    /// A chat message is never deleted by a save: a stale client cannot wipe the
+    /// conversation. Only new messages are added.
+    /// </summary>
+    private async Task UpsertMessagesAsync(Guid userId, List<ChatMessageDto> messages, CancellationToken ct)
     {
+        if (messages.Count == 0)
+        {
+            return;
+        }
+
+        var stored = await _db.Messages.AsNoTracking()
+            .Where(m => m.UserId == userId)
+            .Select(m => new { m.Id, m.Role, m.Content })
+            .ToListAsync(ct);
+        var knownIds = new HashSet<Guid>(stored.Select(s => s.Id));
+        // Old bubbles may carry a text id, so the saved text is checked too.
+        var knownTexts = new HashSet<string>(stored.Select(s => $"{s.Role}|{s.Content}"));
+
         foreach (var m in messages)
         {
+            var role = StateMappers.ParseChatRole(m.Role);
+            var isStored = Guid.TryParse(m.Id, out var mid) && knownIds.Contains(mid);
+            var textKey = $"{role.ToString().ToLowerInvariant()}|{m.Content}";
+            if (isStored || (!Guid.TryParse(m.Id, out _) && knownTexts.Contains(textKey)))
+            {
+                continue;
+            }
+
+            var messageId = Guid.TryParse(m.Id, out var parsedId) ? parsedId : Guid.NewGuid();
+            while (knownIds.Contains(messageId))
+            {
+                messageId = Guid.NewGuid();
+            }
+            knownIds.Add(messageId);
+            knownTexts.Add(textKey);
+
             _db.Messages.Add(new ChatMessage
             {
-                Id = Guid.TryParse(m.Id, out var mid) ? mid : Guid.NewGuid(),
+                Id = messageId,
                 UserId = userId,
-                Role = StateMappers.ParseChatRole(m.Role),
+                Role = role,
                 Content = m.Content,
                 CreatedAt = ParseTimestampOrNow(m.Timestamp),
             });

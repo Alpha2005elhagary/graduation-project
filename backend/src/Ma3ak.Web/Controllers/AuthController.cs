@@ -43,6 +43,23 @@ public sealed class AuthController : ControllerBase
         return result.ToActionResult();
     }
 
+    /// <summary>
+    /// يجدد الجلسة: التوكن القديم بيخلص بعد ساعة، والـ refresh token بيفضل شغال
+    /// لحد تسجيل الخروج. كده الجلسة بتفضل مفتوحة طول اليوم.
+    /// </summary>
+    [HttpPost("refresh")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Refresh([FromBody] RefreshRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+        {
+            return BadRequest(new { error = "refreshToken is required" });
+        }
+
+        var result = await _auth.RefreshAsync(request.RefreshToken, ct);
+        return result.ToActionResult();
+    }
+
     /// <summary>إنشاء حساب جديد بالايميل (مؤكد تلقائياً) وإرجاع جلسة جاهزة.</summary>
     [HttpPost("register")]
     [AllowAnonymous]

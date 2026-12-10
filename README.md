@@ -111,7 +111,16 @@ npm run build               # بيلد للإنتاج
 - `/api/settings` — إعدادات الإشعارات والنوم.
 - `/api/me` — الملف الشخصي.
 - `/api/proofs` — الإثباتات المخزنة.
-- `/api/coach` — المدرب: `insight`, `chat`, `tts`, `transcribe`, `reflection-summary`, `weekly-summary`.
+- `/api/coach` — المدرب: `insight`, `chat`, `tts`, `transcribe`, `voice-status`, `reflection-summary`, `weekly-summary`.
+
+**تحويل الكلام لنص:** السيرفر بيستخدم أي خدمة متوافقة مع OpenAI Whisper
+(الافتراضي Groq: `https://api.groq.com/openai/v1`). حط المفتاح في `backend/.env`:
+
+```
+SPEECH__APIKEY=<المفتاح>
+```
+
+بدون مفتاح، الصوت بيتحول لنص في المتصفح نفسه، وده بيشتغل في Chrome و Edge بس.
 - `/api/health` — فحص الصحة.
 
 ---
@@ -170,6 +179,7 @@ dotnet ef database update \
 | المدرب الذكي | قواعد مكتوبة في `CoachController` — بدون موديل خارجي |
 | فحص صورة الإثبات | بيرجع `localFallback`؛ مفيش تحليل حقيقي للصورة |
 | الصوت (TTS) | السيرفر بيرجع ملف صوتي؛ لو فشل، المتصفح بيتكلم |
+| تحويل الكلام لنص (STT) | مع مفتاح `SPEECH__APIKEY` بيشتغل في كل المتصفحات؛ من غيره بيشتغل في Chrome/Edge بس |
 | النشر (Deployment) | خارج نطاق التسليم الحالي |
 
 ---

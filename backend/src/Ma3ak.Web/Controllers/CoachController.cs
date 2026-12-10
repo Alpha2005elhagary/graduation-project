@@ -25,12 +25,31 @@ public sealed class CoachController : ControllerBase
 {
     private readonly IHttpClientFactory _httpFactory;
     private readonly ILogger<CoachController> _logger;
+    private readonly IConfiguration _config;
 
-    public CoachController(IHttpClientFactory httpFactory, ILogger<CoachController> logger)
+    public CoachController(
+        IHttpClientFactory httpFactory,
+        ILogger<CoachController> logger,
+        IConfiguration config)
     {
         _httpFactory = httpFactory;
         _logger = logger;
+        _config = config;
     }
+
+    private string SpeechApiKey =>
+        (_config["SPEECH:APIKEY"] ?? _config["SPEECH__APIKEY"] ?? string.Empty).Trim();
+
+    private string SpeechModel =>
+        _config["Speech:Model"] ?? _config["SPEECH__MODEL"] ?? "whisper-large-v3-turbo";
+
+    private string SpeechBaseUrl =>
+        (_config["Speech:BaseUrl"] ?? _config["SPEECH__BASEURL"] ?? "https://api.groq.com/openai/v1").TrimEnd('/');
+
+    /// <summary>يقول للواجهة هل السيرفر يقدر يحوّل الصوت لنص، عشان تختار الطريق الصح.</summary>
+    [HttpGet("voice-status")]
+    public IActionResult VoiceStatus() =>
+        Ok(new { serverTranscription = !string.IsNullOrWhiteSpace(SpeechApiKey) });
 
     public sealed record CoachHabit(
         string? Name,
@@ -304,8 +323,12 @@ public sealed class CoachController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// يحوّل تسجيل صوتي لنص. شغال في كل المتصفحات، لأن التحويل بيحصل على السيرفر
+    /// مش في المتصفح. محتاج مفتاح خدمة تحويل كلام مجاني (Groq / Whisper).
+    /// </summary>
     [HttpPost("transcribe")]
-    public IActionResult Transcribe([FromBody] TranscribeRequest request)
+    public async Task<IActionResult> Transcribe([FromBody] TranscribeRequest request, CancellationToken ct)
     {
         var lang = string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ar";
         if (string.IsNullOrWhiteSpace(request.AudioBase64))
@@ -315,7 +338,58 @@ public sealed class CoachController : ControllerBase
                 error = lang == "ar" ? "الملف الصوتي فارغ." : "Audio recording payload is empty.",
             });
         }
-        return Ok(new { localFallback = true });
+
+        if (string.IsNullOrWhiteSpace(SpeechApiKey))
+        {
+            // The client then uses its own browser speech recognition.
+            return Ok(new { localFallback = true });
+        }
+
+        byte[] audio;
+        try
+        {
+            audio = Convert.FromBase64String(request.AudioBase64);
+        }
+        catch (FormatException)
+        {
+            return BadRequest(new { error = "Audio payload is not valid base64." });
+        }
+
+        var mime = string.IsNullOrWhiteSpace(request.MimeType) ? "audio/webm" : request.MimeType;
+        var extension = mime.Contains("mp4") ? "mp4" : mime.Contains("ogg") ? "ogg" : "webm";
+
+        try
+        {
+            using var form = new MultipartFormDataContent();
+            var fileContent = new ByteArrayContent(audio);
+            fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mime);
+            form.Add(fileContent, "file", $"recording.{extension}");
+            form.Add(new StringContent(SpeechModel), "model");
+            form.Add(new StringContent(lang), "language");
+            form.Add(new StringContent("json"), "response_format");
+
+            using var http = _httpFactory.CreateClient();
+            http.Timeout = TimeSpan.FromSeconds(60);
+            http.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", SpeechApiKey);
+
+            using var response = await http.PostAsync($"{SpeechBaseUrl}/audio/transcriptions", form, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Transcription failed with {Status}: {Body}", (int)response.StatusCode, body);
+                return Ok(new { localFallback = true, error = "transcription_failed" });
+            }
+
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            var text = doc.RootElement.TryGetProperty("text", out var t) ? t.GetString() ?? string.Empty : string.Empty;
+            return Ok(new { transcript = text.Trim() });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _logger.LogWarning(ex, "Speech-to-text request failed");
+            return Ok(new { localFallback = true, error = "transcription_failed" });
+        }
     }
 
     public sealed record TtsRequest(string? Text, string? Lang);

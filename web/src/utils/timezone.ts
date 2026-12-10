@@ -20,15 +20,41 @@ export function formatTime(date: Date, lang: "ar" | "en", _tz?: string): string 
   });
 }
 
-export function getCurrentHour(_tz?: string): number {
-  const now = new Date();
+export function getCurrentHour(_tz?: string, at: Date = new Date()): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     hour12: false,
     timeZone: EGYPT_TIMEZONE,
-  }).formatToParts(now);
+  }).formatToParts(at);
   const hourPart = parts.find((p) => p.type === "hour");
-  return hourPart ? parseInt(hourPart.value, 10) : now.getHours();
+  return hourPart ? parseInt(hourPart.value, 10) : at.getHours();
+}
+
+/**
+ * Chat bubbles store real ISO timestamps so a reload keeps the right order and
+ * time. Old messages may still hold ready-made text, which is shown as it is.
+ */
+export function formatChatTimestamp(value: string, lang: "ar" | "en"): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+
+  const locale = lang === "ar" ? "ar" : "en-US";
+  const dayKey = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: EGYPT_TIMEZONE,
+  }).format(date);
+  const time = formatTime(date, lang);
+  if (dayKey === getTodayDateKey()) return time;
+
+  const shortDate = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    timeZone: EGYPT_TIMEZONE,
+  }).format(date);
+  return `${shortDate} · ${time}`;
 }
 
 export function getTodayDateKey(_tz?: string): string {

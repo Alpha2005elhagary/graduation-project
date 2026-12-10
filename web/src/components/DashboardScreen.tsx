@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -128,12 +128,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const habitCompletionRatio =
     habits.length > 0 ? completedHabitsToday / habits.length : 0;
 
-  // Dynamic time-of-day warm greeting
-  const currentHour = getCurrentHour(timeZone);
+  // Dynamic time-of-day warm greeting. The clock ticks every minute so a page
+  // left open in the morning greets the evening correctly.
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const currentHour = getCurrentHour(timeZone, clock);
   const dynamicGreeting =
-    currentHour < 12
+    currentHour >= 5 && currentHour < 12
       ? t.dashboard.greetingMorning
-      : currentHour < 17
+      : currentHour >= 12 && currentHour < 17
       ? t.dashboard.greetingAfternoon
       : t.dashboard.greetingEvening;
 

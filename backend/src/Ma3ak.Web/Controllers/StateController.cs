@@ -32,13 +32,14 @@ public class StateController : ControllerBase
     }
 
     [HttpPut]
-    public async Task<ActionResult<PersistedStateDto>> Put([FromBody] PersistedStateDto state, CancellationToken ct)
+    public async Task<IActionResult> Put([FromBody] PersistedStateDto state, CancellationToken ct)
     {
         var userId = _currentUser.Id;
         if (userId is null) return Unauthorized();
+        // The client already has this state. Re-reading it here doubled the time
+        // of every save, so the endpoint just confirms the write.
         await _state.SaveStateAsync(userId.Value, state, ct);
-        var fresh = await _state.GetStateAsync(userId.Value, ct);
-        return Ok(fresh);
+        return NoContent();
     }
 
     [HttpPost("import")]

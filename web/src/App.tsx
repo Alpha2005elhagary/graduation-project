@@ -60,6 +60,10 @@ import {
 
 const STORAGE_KEY = "ma3ak_app_state_v1";
 const GUIDE_SEEN_KEY = "ma3ak_feature_guide_seen_v1";
+// Timestamp of the last change the server has not confirmed yet. While it is
+// fresh, local data wins on load so a quick refresh never loses work.
+const PENDING_SAVE_KEY = "ma3ak_pending_save_at_v1";
+const PENDING_SAVE_MAX_AGE_MS = 10 * 60 * 1000;
 
 const INITIAL_HABITS: Habit[] = [
   {
@@ -490,7 +494,18 @@ export default function App() {
       body,
     })
       .then((res) => {
-        if (!res.ok) setBackendStatus("error");
+        if (!res.ok) {
+          setBackendStatus("error");
+          return;
+        }
+        // The change is on the server only when nothing newer is waiting.
+        if (pendingSaveBodyRef.current === null) {
+          try {
+            localStorage.removeItem(PENDING_SAVE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+        }
       })
       .catch(() => setBackendStatus("error"))
       .finally(() => {
@@ -618,6 +633,15 @@ export default function App() {
     sessionStorage.setItem("ma3ak_api_token", token);
     setBackendStatus("connecting");
 
+    const unsavedLocalChange = (() => {
+      try {
+        const stamp = Number(localStorage.getItem(PENDING_SAVE_KEY) ?? 0);
+        return stamp > 0 && Date.now() - stamp < PENDING_SAVE_MAX_AGE_MS;
+      } catch {
+        return false;
+      }
+    })();
+
     fetch("/api/state", { headers: { Authorization: `Bearer ${token}` } })
       .then((res) => {
         if (res.status === 401) throw new Error("unauthorized");
@@ -687,9 +711,39 @@ export default function App() {
         setFocusHistory(state.focusHistory ?? []);
         backendHydratedRef.current = true;
         setBackendStatus("on");
+
+        // A refresh right after a change can beat a slow save. In that case keep
+        // the local copy and push it again instead of overwriting it.
+        if (unsavedLocalChange) {
+          try {
+            const storedRaw = localStorage.getItem(STORAGE_KEY);
+            const stored = storedRaw ? (JSON.parse(storedRaw) as Partial<PersistedState>) : null;
+            if (stored) {
+              setHabits((prev) => stored.habits ?? prev);
+              setTasks(stored.tasks ?? []);
+              setHabitProofs(stored.habitProofs ?? []);
+              setInsight(stored.insight ?? INITIAL_INSIGHT);
+              setMessages(stored.messages ?? []);
+              setNotificationSettings(
+                stored.notificationSettings ?? INITIAL_NOTIFICATION_SETTINGS
+              );
+              setBedtimeSettings(stored.bedtimeSettings ?? INITIAL_BEDTIME_SETTINGS);
+              setNotifications(stored.notifications ?? []);
+              setTriggeredKeys(stored.triggeredKeys ?? []);
+              setSnoozedUntil(stored.snoozedUntil ?? {});
+              setJoinedChallengeIds(stored.joinedChallengeIds ?? []);
+              setReflections(stored.reflections ?? []);
+              setFocusHistory(stored.focusHistory ?? []);
+              pendingSaveBodyRef.current = storedRaw;
+              window.setTimeout(() => saveToBackendNow(), 0);
+            }
+          } catch {
+            // A broken local copy is not worth failing hydration for.
+          }
+        }
       })
       .catch(() => setBackendStatus("error"));
-  }, []);
+  }, [saveToBackendNow]);
 
   useEffect(() => {
     // A Google redirect back from Supabase carries the session in the URL hash.
@@ -756,6 +810,11 @@ export default function App() {
     // the source of truth. skips the initial render until hydration completes.
     if (payload && backendTokenRef.current && backendHydratedRef.current) {
       pendingSaveBodyRef.current = JSON.stringify(payload);
+      try {
+        localStorage.setItem(PENDING_SAVE_KEY, String(Date.now()));
+      } catch {
+        // Ignore storage errors
+      }
       if (backendSaveTimerRef.current) clearTimeout(backendSaveTimerRef.current);
       backendSaveTimerRef.current = setTimeout(() => saveToBackendNow(), 250);
     }
@@ -1579,6 +1638,11 @@ export default function App() {
         onToggleLang={toggleLang}
         onLogout={() => {
           void signOutSupabase();
+          try {
+            localStorage.removeItem(PENDING_SAVE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
           backendTokenRef.current = null;
           backendHydratedRef.current = false;
           setBackendStatus("off");

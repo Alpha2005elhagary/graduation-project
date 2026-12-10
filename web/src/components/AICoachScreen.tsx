@@ -18,6 +18,17 @@ import {
 } from "lucide-react";
 import { ChatMessage, Habit, Language } from "../types";
 import { TRANSLATIONS } from "../i18n";
+import { formatChatTimestamp } from "../utils/timezone";
+
+// Message ids must be stable: a saved chat keeps them, and deleting one bubble
+// must never remove another.
+function makeMessageId(): string {
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj && typeof cryptoObj.randomUUID === "function") {
+    return cryptoObj.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
 
 interface AICoachScreenProps {
   lang: Language;
@@ -280,13 +291,10 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
         }
 
         const aiMsg: ChatMessage = {
-          id: `ai-${Date.now()}`,
+          id: makeMessageId(),
           role: "assistant",
           content: data.reply,
-          timestamp: new Date().toLocaleTimeString(
-            lang === "ar" ? "ar" : "en-US",
-            { hour: "2-digit", minute: "2-digit", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
-          ),
+          timestamp: new Date().toISOString(),
         };
         onAddMessage(aiMsg);
 
@@ -309,13 +317,10 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
       if (!trimmed || isLoading) return;
 
       const userMsg: ChatMessage = {
-        id: `user-${Date.now()}`,
+        id: makeMessageId(),
         role: "user",
         content: trimmed,
-        timestamp: new Date().toLocaleTimeString(
-          lang === "ar" ? "ar" : "en-US",
-          { hour: "2-digit", minute: "2-digit" }
-        ),
+        timestamp: new Date().toISOString(),
       };
 
       const nextHistory = [...messages, userMsg];
@@ -782,7 +787,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
                     isAI ? "text-slate-500 dark:text-slate-400" : "text-blue-100"
                   }`}
                 >
-                  <span>{msg.timestamp}</span>
+                  <span>{formatChatTimestamp(msg.timestamp, lang)}</span>
 
                   <div className="flex items-center gap-1.5">
                     {isAI && !isEditingThis && (

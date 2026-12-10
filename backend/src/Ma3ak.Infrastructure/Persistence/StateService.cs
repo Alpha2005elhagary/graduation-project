@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,21 +74,25 @@ public sealed class StateService : IStateService
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
+            // One statement clears every replaced collection, so save costs a few
+            // round trips instead of one query per table.
+            await DeleteUserCollectionsAsync(userId, ct);
+
             await UpsertProfileAsync(userId, state, ct);
             var habitIdMap = new Dictionary<string, Guid>(StringComparer.Ordinal);
             var habitIds = new HashSet<Guid>();
-            await ReplaceHabitsAsync(userId, state.Habits, habitIdMap, habitIds, ct);
-            await ReplaceTasksAsync(userId, state.Tasks, ct);
-            await ReplaceProofsAsync(userId, state.HabitProofs, habitIdMap, habitIds, ct);
+            ReplaceHabits(userId, state.Habits, habitIdMap, habitIds);
+            ReplaceTasks(userId, state.Tasks);
+            ReplaceProofs(userId, state.HabitProofs, habitIdMap, habitIds);
             await UpsertInsightAsync(userId, state.Insight, ct);
-            await ReplaceMessagesAsync(userId, state.Messages, ct);
+            ReplaceMessages(userId, state.Messages);
             await UpsertNotificationSettingsAsync(userId, state.NotificationSettings, habitIdMap, habitIds, ct);
             await UpsertBedtimeAsync(userId, state.BedtimeSettings, ct);
-            await ReplaceNotificationsAsync(userId, state.Notifications, ct);
-            await ReplaceTriggeredKeysAsync(userId, state.TriggeredKeys, ct);
-            await ReplaceReflectionsAsync(userId, state.Reflections, ct);
-            await ReplaceFocusAsync(userId, state.FocusHistory, ct);
-            await ReplaceChallengeParticipantsAsync(userId, state.JoinedChallengeIds, ct);
+            ReplaceNotifications(userId, state.Notifications);
+            ReplaceTriggeredKeys(userId, state.TriggeredKeys);
+            ReplaceReflections(userId, state.Reflections);
+            ReplaceFocus(userId, state.FocusHistory);
+            ReplaceChallengeParticipants(userId, state.JoinedChallengeIds);
 
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -103,6 +108,38 @@ public sealed class StateService : IStateService
         => SaveStateAsync(userId, state, ct);
 
     // ---------- Private bulk helpers ----------
+
+    private Task DeleteUserCollectionsAsync(Guid userId, CancellationToken ct) =>
+        _db.Database.ExecuteSqlInterpolatedAsync(
+            $@"
+            DELETE FROM task_sub_tasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = {userId});
+            DELETE FROM tasks WHERE user_id = {userId};
+            DELETE FROM habit_check_ins WHERE user_id = {userId};
+            DELETE FROM habit_proofs WHERE user_id = {userId};
+            DELETE FROM habit_reminders WHERE user_id = {userId};
+            DELETE FROM notifications WHERE user_id = {userId};
+            DELETE FROM habits WHERE user_id = {userId};
+            DELETE FROM messages WHERE user_id = {userId};
+            DELETE FROM notification_triggers WHERE user_id = {userId};
+            DELETE FROM reflections WHERE user_id = {userId};
+            DELETE FROM focus_history WHERE user_id = {userId};
+            DELETE FROM challenge_participants WHERE user_id = {userId};
+            ",
+            ct);
+
+    // A bad date string must never throw: one exception would drop the whole save.
+    private DateTimeOffset? ParseTimestampOrNull(string? value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed
+            : null;
+
+    private DateTimeOffset ParseTimestampOrNow(string? value) =>
+        ParseTimestampOrNull(value) ?? _clock.UtcNow;
+
+    private DateOnly ParseDateKey(string? value) =>
+        DateOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed
+            : _clock.TodayUtc;
 
     private async Task UpsertProfileAsync(Guid userId, PersistedStateDto state, CancellationToken ct)
     {
@@ -145,16 +182,12 @@ public sealed class StateService : IStateService
         return mapped;
     }
 
-    private async Task ReplaceHabitsAsync(
+    private void ReplaceHabits(
         Guid userId,
         List<HabitDto> habits,
         Dictionary<string, Guid> habitIdMap,
-        HashSet<Guid> habitIds,
-        CancellationToken ct)
+        HashSet<Guid> habitIds)
     {
-        var old = await _db.Habits.Where(h => h.UserId == userId).ToListAsync(ct);
-        _db.Habits.RemoveRange(old);
-
         foreach (var h in habits)
         {
             var habit = new Habit
@@ -171,7 +204,7 @@ public sealed class StateService : IStateService
                 UnitEn = h.UnitEn,
                 MotivationWhy = h.MotivationWhy,
                 Archived = h.Archived,
-                ArchivedAt = h.ArchivedAt is null ? null : DateTimeOffset.Parse(h.ArchivedAt),
+                ArchivedAt = ParseTimestampOrNull(h.ArchivedAt),
                 SortOrder = 0,
                 CreatedAt = _clock.UtcNow,
                 UpdatedAt = _clock.UtcNow,
@@ -192,7 +225,7 @@ public sealed class StateService : IStateService
                     Craving = c.Craving,
                     Note = c.Note,
                     LoggedTime = ParseLoggedTime(c.Timestamp),
-                    CheckInDate = c.DateKey is null ? _clock.TodayUtc : DateOnly.Parse(c.DateKey),
+                    CheckInDate = c.DateKey is null ? _clock.TodayUtc : ParseDateKey(c.DateKey),
                     LoggedHour = c.LoggedHour,
                     CreatedAt = _clock.UtcNow,
                 };
@@ -206,11 +239,8 @@ public sealed class StateService : IStateService
         }
     }
 
-    private async Task ReplaceTasksAsync(Guid userId, List<TaskItemDto> tasks, CancellationToken ct)
+    private void ReplaceTasks(Guid userId, List<TaskItemDto> tasks)
     {
-        var old = await _db.Tasks.Where(t => t.UserId == userId).ToListAsync(ct);
-        _db.Tasks.RemoveRange(old);
-
         foreach (var t in tasks)
         {
             var task = new TaskItem
@@ -243,16 +273,12 @@ public sealed class StateService : IStateService
         }
     }
 
-    private async Task ReplaceProofsAsync(
+    private void ReplaceProofs(
         Guid userId,
         List<HabitProofRecordDto> proofs,
         Dictionary<string, Guid> habitIdMap,
-        HashSet<Guid> habitIds,
-        CancellationToken ct)
+        HashSet<Guid> habitIds)
     {
-        var old = await _db.HabitProofs.Where(p => p.UserId == userId).ToListAsync(ct);
-        _db.HabitProofs.RemoveRange(old);
-
         foreach (var p in proofs)
         {
             // Skip proofs that point at a habit the client no longer sends, otherwise
@@ -277,7 +303,7 @@ public sealed class StateService : IStateService
                 AiConfidence = p.AiConfidence is null ? null : (decimal)p.AiConfidence,
                 AiFeedback = p.AiFeedback,
                 DetectedItemsJson = p.DetectedItems is null ? null : System.Text.Json.JsonSerializer.Serialize(p.DetectedItems),
-                VerifiedAt = p.VerifiedAt is null ? null : DateTimeOffset.Parse(p.VerifiedAt),
+                VerifiedAt = ParseTimestampOrNull(p.VerifiedAt),
                 UpdatedAt = _clock.UtcNow,
             });
         }
@@ -300,11 +326,8 @@ public sealed class StateService : IStateService
         existing.UpdatedAt = _clock.UtcNow;
     }
 
-    private async Task ReplaceMessagesAsync(Guid userId, List<ChatMessageDto> messages, CancellationToken ct)
+    private void ReplaceMessages(Guid userId, List<ChatMessageDto> messages)
     {
-        var old = await _db.Messages.Where(m => m.UserId == userId).ToListAsync(ct);
-        _db.Messages.RemoveRange(old);
-
         foreach (var m in messages)
         {
             _db.Messages.Add(new ChatMessage
@@ -313,7 +336,7 @@ public sealed class StateService : IStateService
                 UserId = userId,
                 Role = StateMappers.ParseChatRole(m.Role),
                 Content = m.Content,
-                CreatedAt = DateTimeOffset.Parse(m.Timestamp),
+                CreatedAt = ParseTimestampOrNow(m.Timestamp),
             });
         }
     }
@@ -336,9 +359,6 @@ public sealed class StateService : IStateService
         ns.BrowserPushEnabled = settings.BrowserPushEnabled;
         ns.SoundEnabled = settings.SoundEnabled;
         ns.UpdatedAt = _clock.UtcNow;
-
-        var old = await _db.HabitReminders.Where(r => r.UserId == userId).ToListAsync(ct);
-        _db.HabitReminders.RemoveRange(old);
 
         foreach (var r in settings.Reminders)
         {
@@ -385,11 +405,8 @@ public sealed class StateService : IStateService
         bs.UpdatedAt = _clock.UtcNow;
     }
 
-    private async Task ReplaceNotificationsAsync(Guid userId, List<SmartNotificationDto> notifications, CancellationToken ct)
+    private void ReplaceNotifications(Guid userId, List<SmartNotificationDto> notifications)
     {
-        var old = await _db.Notifications.Where(n => n.UserId == userId).ToListAsync(ct);
-        _db.Notifications.RemoveRange(old);
-
         foreach (var n in notifications)
         {
             _db.Notifications.Add(new Notification
@@ -406,7 +423,7 @@ public sealed class StateService : IStateService
                 TitleEn = n.TitleEn,
                 BodyAr = n.BodyAr,
                 BodyEn = n.BodyEn,
-                TriggeredAt = DateTimeOffset.Parse(n.TriggeredAt),
+                TriggeredAt = ParseTimestampOrNow(n.TriggeredAt),
                 IsRead = n.Read,
                 IsUrgent = n.IsUrgent ?? false,
                 MutedInBedtime = n.MutedInBedtime ?? false,
@@ -414,11 +431,8 @@ public sealed class StateService : IStateService
         }
     }
 
-    private async Task ReplaceTriggeredKeysAsync(Guid userId, List<string> keys, CancellationToken ct)
+    private void ReplaceTriggeredKeys(Guid userId, List<string> keys)
     {
-        var old = await _db.NotificationTriggers.Where(t => t.UserId == userId).ToListAsync(ct);
-        _db.NotificationTriggers.RemoveRange(old);
-
         foreach (var k in keys)
         {
             _db.NotificationTriggers.Add(new NotificationTrigger
@@ -430,37 +444,31 @@ public sealed class StateService : IStateService
         }
     }
 
-    private async Task ReplaceReflectionsAsync(Guid userId, List<DailyReflectionDto> reflections, CancellationToken ct)
+    private void ReplaceReflections(Guid userId, List<DailyReflectionDto> reflections)
     {
-        var old = await _db.Reflections.Where(r => r.UserId == userId).ToListAsync(ct);
-        _db.Reflections.RemoveRange(old);
-
         foreach (var r in reflections)
         {
             _db.Reflections.Add(new Reflection
             {
                 Id = Guid.TryParse(r.Id, out var rid) ? rid : Guid.NewGuid(),
                 UserId = userId,
-                CheckInDate = DateOnly.Parse(r.DateKey),
+                CheckInDate = ParseDateKey(r.DateKey),
                 Content = r.Content,
                 BedtimeMood = r.BedtimeMood,
                 SentimentScore = r.SentimentScore is null ? null : (short)r.SentimentScore,
-                LoggedAt = DateTimeOffset.Parse(r.Timestamp),
+                LoggedAt = ParseTimestampOrNow(r.Timestamp),
             });
         }
     }
 
-    private async Task ReplaceFocusAsync(Guid userId, List<FocusSessionRecordDto> focus, CancellationToken ct)
+    private void ReplaceFocus(Guid userId, List<FocusSessionRecordDto> focus)
     {
-        var old = await _db.FocusHistory.Where(f => f.UserId == userId).ToListAsync(ct);
-        _db.FocusHistory.RemoveRange(old);
-
         foreach (var f in focus)
         {
             _db.FocusHistory.Add(new FocusDay
             {
                 UserId = userId,
-                SessionDate = DateOnly.Parse(f.DateKey),
+                SessionDate = ParseDateKey(f.DateKey),
                 Minutes = f.Minutes,
                 Sessions = f.Sessions,
                 UpdatedAt = _clock.UtcNow,
@@ -468,11 +476,8 @@ public sealed class StateService : IStateService
         }
     }
 
-    private async Task ReplaceChallengeParticipantsAsync(Guid userId, List<string> challengeIds, CancellationToken ct)
+    private void ReplaceChallengeParticipants(Guid userId, List<string> challengeIds)
     {
-        var old = await _db.ChallengeParticipants.Where(c => c.UserId == userId).ToListAsync(ct);
-        _db.ChallengeParticipants.RemoveRange(old);
-
         foreach (var cid in challengeIds)
         {
             _db.ChallengeParticipants.Add(new ChallengeParticipant
@@ -484,8 +489,11 @@ public sealed class StateService : IStateService
         }
     }
 
-    private static TimeOnly? ParseLoggedTime(string? timestamp) =>
-        timestamp is null ? null : TimeOnly.FromDateTime(DateTime.Parse(timestamp));
+    private TimeOnly? ParseLoggedTime(string? timestamp)
+    {
+        var parsed = ParseTimestampOrNull(timestamp);
+        return parsed is null ? null : TimeOnly.FromDateTime(parsed.Value.LocalDateTime);
+    }
 
     private static Dictionary<string, long> ParseSnoozedUntil(string? json)
     {

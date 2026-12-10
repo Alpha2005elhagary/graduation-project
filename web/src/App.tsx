@@ -1403,10 +1403,6 @@ export default function App() {
     });
   };
 
-  const handleClearChat = () => {
-    setMessages([]);
-  };
-
   const handleEditMessage = (id: string, nextContent: string) => {
     setMessages((prev) =>
       prev.map((m) =>
@@ -1735,7 +1731,6 @@ export default function App() {
             habits={activeHabits}
             messages={messages}
             onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
-            onClearChat={handleClearChat}
             onEditMessage={handleEditMessage}
           />
         )}

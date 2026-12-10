@@ -10,7 +10,6 @@ import {
   Send,
   Sparkles,
   Square,
-  Trash2,
   User,
   Volume2,
   VolumeX,
@@ -37,7 +36,6 @@ interface AICoachScreenProps {
   habits: Habit[];
   messages: ChatMessage[];
   onAddMessage: (msg: ChatMessage) => void;
-  onClearChat: () => void;
   onEditMessage: (id: string, nextContent: string) => void;
 }
 
@@ -95,7 +93,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
   habits,
   messages,
   onAddMessage,
-  onClearChat,
   onEditMessage,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -109,7 +106,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
   const [liveTranscript, setLiveTranscript] = useState("");
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
 
@@ -634,19 +630,6 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
             </button>
           </div>
 
-          {/* Delete / Clear Entire Chat Button */}
-          <button
-            type="button"
-            disabled={messages.length === 0 || isLoading}
-            onClick={() => setConfirmClearOpen((prev) => !prev)}
-            aria-label={t.coach.clearChatBtn}
-            title={t.coach.clearChatBtn}
-            className="min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-2xl border border-rose-200/90 dark:border-rose-900/70 bg-white dark:bg-[#182235] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">{t.coach.clearChatBtn}</span>
-          </button>
-
           <div className="hidden 2xl:flex items-center gap-1.5 text-xs font-medium text-[#3B82F6] dark:text-blue-400">
             <Sparkles className="w-3.5 h-3.5" />
             <span>{t.coach.contextNotice}</span>
@@ -654,50 +637,16 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
         </div>
       </header>
 
-      {/* Inline Clear Chat Confirmation Bar */}
-      {confirmClearOpen && (
-        <div
-          role="alertdialog"
-          aria-label={t.coach.clearChatConfirm}
-          className="mt-3 rounded-2xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/90 dark:bg-rose-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-        >
-          <span className="text-xs sm:text-sm font-semibold text-rose-800 dark:text-rose-200">
-            {t.coach.clearChatConfirm}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                stopPlayback();
-                setEditingId(null);
-                setEditingText("");
-                onClearChat();
-                setConfirmClearOpen(false);
-              }}
-              className="min-h-[34px] px-3.5 py-1 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              {t.coach.confirmClearYes}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmClearOpen(false)}
-              className="min-h-[34px] px-3.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-            >
-              {t.coach.confirmClearCancel}
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Messages Feed */}
       <div className="ma3ak-scrollbar flex-1 overflow-y-auto py-4 sm:py-6 space-y-4 pe-0.5 sm:pe-2 min-w-0">
+        {/* An empty chat still shows a coach message, so the screen is never blank. */}
         {messages.length === 0 && !isLoading && (
-          <div className="h-full min-h-[180px] flex items-center justify-center px-4">
-            <div className="max-w-md text-center rounded-2xl border border-slate-200/80 dark:border-[#2A374C] bg-white dark:bg-[#182235] p-5 sm:p-6 space-y-2 shadow-xs">
-              <Bot className="w-7 h-7 text-[#3B82F6] mx-auto" />
-              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-                {t.coach.emptyChatNotice}
-              </p>
+          <div className="flex items-end gap-2 sm:gap-3 justify-start">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#3B82F6]/15 text-[#3B82F6] dark:text-blue-400 flex items-center justify-center shrink-0">
+              <Bot className="w-4 h-4" />
+            </div>
+            <div className="max-w-[88%] sm:max-w-[72%] rounded-2xl px-3.5 sm:px-4.5 py-3 sm:py-3.5 text-sm sm:text-base leading-relaxed bg-white dark:bg-[#182235] border border-blue-200/80 dark:border-blue-800/50 text-slate-800 dark:text-slate-100 shadow-[0_4px_16px_rgba(59,130,246,0.06)]">
+              <p>{t.coach.emptyChatNotice}</p>
             </div>
           </div>
         )}

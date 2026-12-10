@@ -565,7 +565,7 @@ export const TRANSLATIONS = {
       deleteMessageLabel: "حذف الرسالة",
       saveEditLabel: "حفظ التعديل",
       cancelEditLabel: "إلغاء",
-      emptyChatNotice: "تم مسح المحادثة. اكتب رسالتك أو اضغط على أي اقتراح سريع للبدء من جديد.",
+      emptyChatNotice: "أنا معاك. اسألني عن أي حاجة تخص عاداتك وأنا أرد عليك. المحادثة كلها بتتحفظ تلقائياً.",
     },
     settings: {
       title: "الإعدادات",
@@ -1332,7 +1332,7 @@ export const TRANSLATIONS = {
       deleteMessageLabel: "Delete message",
       saveEditLabel: "Save edit",
       cancelEditLabel: "Cancel",
-      emptyChatNotice: "Chat cleared. Type a message or tap a quick prompt below to start fresh.",
+      emptyChatNotice: "I am with you. Ask me anything about your habits and I will answer. The whole chat is saved for you.",
     },
     settings: {
       title: "Settings",

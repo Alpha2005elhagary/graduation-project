@@ -43,9 +43,12 @@ import {
 } from "./utils/notifications";
 import { ConfettiBurst } from "./components/ConfettiBurst";
 import { FirstTimeGuideModal } from "./components/FirstTimeGuideModal";
+import {
+  ThemeSetupDialog,
+  type ThemePreference,
+} from "./components/ThemeSetupDialog";
 import { computeHabitMilestones } from "./components/HabitMilestones";
 import {
-  createInitialReflections,
   scoreReflectionLocally,
   toReflectionDateKey,
 } from "./utils/reflectionSentiment";
@@ -55,6 +58,7 @@ import { formatTime, getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTi
 import {
   consumeOAuthRedirect,
   getStoredProfile,
+  getTokenEmail,
   refreshAccessToken,
   signOutSupabase,
 } from "./supabaseAuth";
@@ -65,132 +69,46 @@ const GUIDE_SEEN_KEY = "ma3ak_feature_guide_seen_v1";
 // fresh, local data wins on load so a quick refresh never loses work.
 const PENDING_SAVE_KEY = "ma3ak_pending_save_at_v1";
 const PENDING_SAVE_MAX_AGE_MS = 10 * 60 * 1000;
+// Local data belongs to one account. A different account that signs in on this
+// browser must start from its own server data, never from the previous copy.
+const OWNER_KEY = "ma3ak_state_owner_v1";
+// "light", "dark" or "system". No value means the user never chose yet, so the
+// app asks once before it opens.
+const THEME_PREF_KEY = "ma3ak_theme_preference_v1";
 
-const INITIAL_HABITS: Habit[] = [
-  {
-    id: "smoking",
-    nameAr: "التدخين",
-    nameEn: "Smoking",
-    type: "quit",
-    category: "health",
-    streakDays: 5,
-    goalDays: 30,
-    unitAr: "أيام",
-    unitEn: "days",
-    motivationWhy: "لأتنفس بحرية وأستعيد صحتي وطاقتي لعائلتي",
-    checkIns: [
-      {
-        id: "ci-1",
-        outcome: "overcame",
-        mood: 6,
-        craving: 7,
-        note: "رغبة بعد القهوة مساءً وتم تجاوزها",
-        timestamp: "اليوم · 08:30 م",
-      },
-    ],
-  },
-  {
-    id: "exercise",
-    nameAr: "الرياضة",
-    nameEn: "Exercise",
-    type: "build",
-    category: "health",
-    streakDays: 12,
-    goalDays: 21,
-    unitAr: "يوم",
-    unitEn: "days",
-    motivationWhy: "لأشعر بالنشاط وصفاء الذهن كل صباح",
-    checkIns: [
-      {
-        id: "ci-2",
-        outcome: "succeeded",
-        mood: 8,
-        craving: 2,
-        timestamp: "اليوم · 07:15 ص",
-      },
-    ],
-  },
-  {
-    id: "reading",
-    nameAr: "القراءة قبل النوم",
-    nameEn: "Evening Reading",
-    type: "build",
-    category: "mind",
-    streakDays: 7,
-    goalDays: 30,
-    unitAr: "أيام",
-    unitEn: "days",
-    checkIns: [],
-  },
-  {
-    id: "sugar",
-    nameAr: "تجنب السكر المضاف",
-    nameEn: "No Added Sugar",
-    type: "quit",
-    category: "health",
-    streakDays: 4,
-    goalDays: 14,
-    unitAr: "أيام",
-    unitEn: "days",
-    checkIns: [],
-  },
-];
+function readThemePreference(): ThemePreference | null {
+  try {
+    const raw = localStorage.getItem(THEME_PREF_KEY);
+    return raw === "light" || raw === "dark" || raw === "system" ? raw : null;
+  } catch {
+    return null;
+  }
+}
 
-const INITIAL_TASKS: TaskItem[] = [
-  {
-    id: "t-1",
-    titleAr: "إنهاء عرض التقرير الأسبوعي",
-    titleEn: "Finish weekly progress report",
-    durationMinutes: 25,
-    completed: false,
-    category: "work",
-    subTasks: [
-      {
-        id: "st-1",
-        title: "مراجعة أرقام الالتزام الأسبوعي",
-        completed: true,
-      },
-      {
-        id: "st-2",
-        title: "تنسيق شريحة النتائج الرئيسية",
-        completed: false,
-      },
-    ],
-  },
-  {
-    id: "t-2",
-    titleAr: "مشي سريع 20 دقيقة بعد العمل",
-    titleEn: "20-minute brisk walk after work",
-    durationMinutes: 20,
-    completed: false,
-    category: "health",
-  },
-  {
-    id: "t-3",
-    titleAr: "تجهيز كوب شاي أعشاب بدل القهوة المسائية",
-    titleEn: "Prepare herbal tea instead of evening coffee",
-    durationMinutes: 10,
-    completed: true,
-    category: "mind",
-  },
-  {
-    id: "t-4",
-    titleAr: "مراجعة أهداف الأسبوع القادم",
-    titleEn: "Review next week's habit goals",
-    durationMinutes: 15,
-    completed: false,
-    category: "work",
-  },
-];
+function readDeviceTheme(): ThemeMode {
+  try {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  } catch {
+    return "light";
+  }
+}
+
+// A new account starts with no data. Every habit and every check-in comes from
+// the user's own input.
+const INITIAL_HABITS: Habit[] = [];
+
+const INITIAL_TASKS: TaskItem[] = [];
 
 const INITIAL_INSIGHT: AIInsight = {
-  riskPercent: 78,
-  headlineAr: "خطر الانتكاس مرتفع الليلة (78%)",
-  headlineEn: "High relapse risk tonight (78%)",
+  riskPercent: 0,
+  headlineAr: "لا يوجد تحليل بعد",
+  headlineEn: "No analysis yet",
   recommendationAr:
-    "ساعات المساء غالباً ما ترتبط بالرغبة في التدخين بعد ضغط اليوم. خصص 3 دقائق لتمرين التنفس الآن لتخفيف التوتر.",
+    "سجّل أول يوم لك في العادات ليقوم المدرب الذكي بتحليل نمطك.",
   recommendationEn:
-    "Evening hours often trigger smoking cravings after a busy day. Take 3 minutes for a calming breathing reset now.",
+    "Log your first habit day so the AI coach can analyse your pattern.",
 };
 
 // Two bubbles with the same id make React and delete-by-id hit both, so every
@@ -217,12 +135,6 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     role: "assistant",
     content: "إزاي أقدر أساعدك النهاردة؟",
     timestamp: "09:12 م",
-  },
-  {
-    id: "m-2",
-    role: "user",
-    content: "حاسس إني عايز أدخن",
-    timestamp: "09:13 م",
   },
 ];
 
@@ -262,6 +174,8 @@ interface PersistedState {
   userEmail: string;
   userAvatar?: string | null;
   userProfileText: string;
+  // When the account was created: the calendar starts its record from this day.
+  accountCreatedAt?: string | null;
   habits: Habit[];
   tasks: TaskItem[];
   habitProofs: HabitProofRecord[];
@@ -279,7 +193,7 @@ interface PersistedState {
 
 function splitFullName(full: string): { first: string; last: string } {
   const cleaned = full.trim();
-  if (!cleaned) return { first: "عمر", last: "" };
+  if (!cleaned) return { first: "", last: "" };
   const idx = cleaned.indexOf(" ");
   if (idx === -1) return { first: cleaned, last: "" };
   return {
@@ -289,24 +203,18 @@ function splitFullName(full: string): { first: string; last: string } {
 }
 
 function createInitialFocusHistory(): FocusSessionRecord[] {
-  const daysAgoKey = (n: number) => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() - n);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}-${String(d.getDate()).padStart(2, "0")}`;
-  };
-  return [
-    { dateKey: daysAgoKey(6), minutes: 25, sessions: 1 },
-    { dateKey: daysAgoKey(5), minutes: 50, sessions: 2 },
-    { dateKey: daysAgoKey(4), minutes: 25, sessions: 1 },
-    { dateKey: daysAgoKey(3), minutes: 50, sessions: 2 },
-    { dateKey: daysAgoKey(2), minutes: 75, sessions: 3 },
-    { dateKey: daysAgoKey(1), minutes: 75, sessions: 3 },
-    { dateKey: daysAgoKey(0), minutes: 25, sessions: 1 },
-  ];
+  return [];
+}
+
+function readStoredAccountEmail(): string {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    return (parsed.userEmail ?? "").trim().toLowerCase();
+  } catch {
+    return "";
+  }
 }
 
 function loadInitialState(): PersistedState {
@@ -340,7 +248,7 @@ function loadInitialState(): PersistedState {
               INITIAL_NOTIFICATION_SETTINGS.reminders
             ),
           };
-      const legacyName = (parsed.userName ?? "عمر").trim();
+      const legacyName = (parsed.userName ?? "").trim();
       const split = splitFullName(legacyName);
       const userFirstName =
         typeof parsed.userFirstName === "string" && parsed.userFirstName.trim()
@@ -353,7 +261,7 @@ function loadInitialState(): PersistedState {
           ? ""
           : split.last;
       const computedFullName =
-        [userFirstName, userLastName].filter(Boolean).join(" ") || "عمر";
+        [userFirstName, userLastName].filter(Boolean).join(" ");
 
       return {
         screen: parsed.screen ?? ScreenId.WELCOME,
@@ -362,9 +270,10 @@ function loadInitialState(): PersistedState {
         userFirstName,
         userLastName,
         userName: computedFullName,
-        userEmail: parsed.userEmail ?? "omar@ma3ak.app",
+        userEmail: parsed.userEmail ?? "",
         userAvatar: parsed.userAvatar ?? null,
         userProfileText: parsed.userProfileText ?? "",
+        accountCreatedAt: parsed.accountCreatedAt ?? null,
         habits: loadedHabits,
         tasks: loadedTasks,
         habitProofs: normalizeHabitProofs(loadedHabits, parsed.habitProofs),
@@ -378,8 +287,8 @@ function loadInitialState(): PersistedState {
         notifications: parsed.notifications ?? [],
         triggeredKeys: parsed.triggeredKeys ?? [],
         snoozedUntil: parsed.snoozedUntil ?? {},
-        joinedChallengeIds: parsed.joinedChallengeIds ?? ["ch-smoke-free"],
-        reflections: parsed.reflections ?? createInitialReflections(),
+        joinedChallengeIds: parsed.joinedChallengeIds ?? [],
+        reflections: parsed.reflections ?? [],
         focusHistory: parsed.focusHistory ?? createInitialFocusHistory(),
       };
     }
@@ -390,12 +299,13 @@ function loadInitialState(): PersistedState {
     screen: ScreenId.WELCOME,
     lang: "ar",
     theme: "light",
-    userFirstName: "عمر",
+    userFirstName: "",
     userLastName: "",
-    userName: "عمر",
-    userEmail: "omar@ma3ak.app",
+    userName: "",
+    userEmail: "",
     userAvatar: null,
     userProfileText: "",
+    accountCreatedAt: null,
     habits: INITIAL_HABITS,
     tasks: INITIAL_TASKS,
     habitProofs: createInitialHabitProofs(INITIAL_HABITS),
@@ -406,8 +316,8 @@ function loadInitialState(): PersistedState {
     notifications: [],
     triggeredKeys: [],
     snoozedUntil: {},
-    joinedChallengeIds: ["ch-smoke-free"],
-    reflections: createInitialReflections(),
+    joinedChallengeIds: [],
+    reflections: [],
     focusHistory: createInitialFocusHistory(),
   };
 }
@@ -429,15 +339,27 @@ export default function App() {
     return initial.screen;
   });
   const [lang, setLang] = useState<Language>(initial.lang);
-  const [theme, setTheme] = useState<ThemeMode>(initial.theme);
+  const [themePreference, setThemePreference] = useState<ThemePreference | null>(
+    () => readThemePreference()
+  );
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    const saved = readThemePreference();
+    if (saved === "system") return readDeviceTheme();
+    if (saved === "light" || saved === "dark") return saved;
+    return initial.theme;
+  });
+  const [themePromptOpen, setThemePromptOpen] = useState<boolean>(false);
   const [userFirstName, setUserFirstName] = useState<string>(initial.userFirstName);
   const [userLastName, setUserLastName] = useState<string>(initial.userLastName);
-  const userName = [userFirstName.trim(), userLastName.trim()].filter(Boolean).join(" ") || "عمر";
+  const userName = [userFirstName.trim(), userLastName.trim()].filter(Boolean).join(" ");
   const [userEmail, setUserEmail] = useState<string>(initial.userEmail);
   const [userAvatar, setUserAvatar] = useState<string | null>(
     initial.userAvatar ?? null
   );
   const [userProfileText, setUserProfileText] = useState<string>(initial.userProfileText);
+  const [accountCreatedAt, setAccountCreatedAt] = useState<string | null>(
+    initial.accountCreatedAt ?? null
+  );
   const [habits, setHabits] = useState<Habit[]>(initial.habits);
   const [tasks, setTasks] = useState<TaskItem[]>(initial.tasks);
   const [habitProofs, setHabitProofs] = useState<HabitProofRecord[]>(
@@ -494,6 +416,7 @@ export default function App() {
   // finish after a newer one and wipe the newest change.
   const saveInFlightRef = useRef(false);
   const pendingSaveBodyRef = useRef<string | null>(null);
+  const saveRetryTimerRef = useRef<number | null>(null);
 
   const saveToBackendNow = useCallback(() => {
     if (!backendTokenRef.current || !backendHydratedRef.current) return;
@@ -506,7 +429,22 @@ export default function App() {
 
     const finish = (ok: boolean) => {
       saveInFlightRef.current = false;
-      if (!ok) setBackendStatus("error");
+      if (!ok) {
+        setBackendStatus("error");
+        // A short connection drop must not lose the change: retry in a few
+        // seconds with the newest state.
+        if (saveRetryTimerRef.current === null) {
+          saveRetryTimerRef.current = window.setTimeout(() => {
+            saveRetryTimerRef.current = null;
+            if (latestPayloadRef.current) {
+              pendingSaveBodyRef.current = JSON.stringify(
+                latestPayloadRef.current
+              );
+            }
+            saveToBackendNow();
+          }, 4000);
+        }
+      }
       if (pendingSaveBodyRef.current !== null) {
         saveToBackendNow();
         return;
@@ -550,6 +488,12 @@ export default function App() {
   const [activeToast, setActiveToast] = useState<SmartNotification | null>(null);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
   const [preselectedHabitId, setPreselectedHabitId] = useState<string | null>(null);
+  // The habit logged last, so the calendar can follow it on every screen. The
+  // key makes a second log of the same habit move the calendar too.
+  const [lastLoggedHabit, setLastLoggedHabit] = useState<{
+    id: string;
+    key: number;
+  } | null>(null);
   const [celebrationEvent, setCelebrationEvent] = useState<{
     habitId: string;
     percent: number;
@@ -655,6 +599,26 @@ export default function App() {
     }
   }, [lang, theme, bedtimeWarmActive]);
 
+  // Ask once, before the app opens, when the user never picked a mode.
+  useEffect(() => {
+    if (themePreference === null) setThemePromptOpen(true);
+  }, [themePreference]);
+
+  // In "system" mode the app follows the device, and only the device.
+  useEffect(() => {
+    if (themePreference !== "system") return;
+    let media: MediaQueryList;
+    try {
+      media = window.matchMedia("(prefers-color-scheme: dark)");
+    } catch {
+      return;
+    }
+    const apply = () => setTheme(media.matches ? "dark" : "light");
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [themePreference]);
+
   // Hydrate from the Ma3ak backend when an API token is provided (?token=, the
   // auth test page, a previous session, or a fresh sign-in). Falls back to local demo data.
   const hydrateFromBackend = useCallback((token: string | null) => {
@@ -667,7 +631,39 @@ export default function App() {
     sessionStorage.setItem("ma3ak_api_token", token);
     setBackendStatus("connecting");
 
+    // The copy in this browser belongs to the account that saved it. When a
+    // different account signs in here, drop the previous copy instead of
+    // showing its habits and calendar.
+    const accountEmail = getTokenEmail(token);
+    let ownerEmail = "";
+    try {
+      ownerEmail = (localStorage.getItem(OWNER_KEY) ?? "").trim().toLowerCase();
+    } catch {
+      ownerEmail = "";
+    }
+    const previousEmail = ownerEmail || readStoredAccountEmail();
+    const switchedAccount =
+      Boolean(accountEmail) && Boolean(previousEmail) && accountEmail !== previousEmail;
+
+    if (switchedAccount) {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(PENDING_SAVE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    if (accountEmail) {
+      try {
+        localStorage.setItem(OWNER_KEY, accountEmail);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
     const unsavedLocalChange = (() => {
+      if (switchedAccount) return false;
       try {
         const stamp = Number(localStorage.getItem(PENDING_SAVE_KEY) ?? 0);
         return stamp > 0 && Date.now() - stamp < PENDING_SAVE_MAX_AGE_MS;
@@ -714,19 +710,25 @@ export default function App() {
         }
         // Otherwise: keep current screen (from localStorage) — don't reset to dashboard on refresh
         setLang(state.lang ?? "ar");
-        setTheme(state.theme ?? "light");
+        // The mode picked on this browser wins over the saved account value, so
+        // the app never flips to another mode on its own.
+        if (!readThemePreference()) setTheme(state.theme ?? "light");
         // Prefer local (localStorage) profile values over backend when they are
         // non-empty, so a refresh never wipes a name change that was saved locally.
-        setUserFirstName((prev) => (prev && prev.trim() ? prev : state.userFirstName || googleProfile?.firstName || ""));
-        setUserLastName((prev) => (prev && prev.trim() ? prev : state.userLastName || googleProfile?.lastName || ""));
-        setUserEmail((prev) => (prev && prev.trim() ? prev : remoteEmail || googleProfile?.email || ""));
-        setUserAvatar((prev) => (prev ? prev : state.userAvatar ?? googleProfile?.avatarUrl ?? null));
-        setUserProfileText((prev) => (prev && prev.trim() ? prev : state.userProfileText || ""));
+        const keepLocal = !switchedAccount;
+        setUserFirstName((prev) => (keepLocal && prev && prev.trim() ? prev : state.userFirstName || googleProfile?.firstName || ""));
+        setUserLastName((prev) => (keepLocal && prev && prev.trim() ? prev : state.userLastName || googleProfile?.lastName || ""));
+        setUserEmail((prev) => (keepLocal && prev && prev.trim() ? prev : remoteEmail || googleProfile?.email || ""));
+        setUserAvatar((prev) => (keepLocal && prev ? prev : state.userAvatar ?? googleProfile?.avatarUrl ?? null));
+        setUserProfileText((prev) => (keepLocal && prev && prev.trim() ? prev : state.userProfileText || ""));
+        setAccountCreatedAt((prev) => state.accountCreatedAt ?? prev);
         // Merge backend habits with local (localStorage) habits: prefer the
         // version with more progress (higher streakDays / more check-ins) so a
         // refresh never wipes level progress that was saved locally.
         setHabits((prev) => {
           const remote = state.habits ?? [];
+          // Another account's copy in this browser is never merged in.
+          if (switchedAccount) return remote;
           if (prev.length === 0) return remote;
           return remote.map((rh) => {
             const local = prev.find((lh) => lh.id === rh.id);
@@ -801,10 +803,11 @@ export default function App() {
       setScreen(ScreenId.DASHBOARD);
     }
     const fromQuery = new URLSearchParams(window.location.search).get("token");
+    // Only the signed-in session of this tab counts. A token left in the browser
+    // by another visitor must never sign a user in.
     hydrateFromBackend(
       oauthSession?.token ||
         fromQuery ||
-        localStorage.getItem("ma3ak_test_token") ||
         sessionStorage.getItem("ma3ak_api_token")
     );
   }, [hydrateFromBackend]);
@@ -833,6 +836,7 @@ export default function App() {
         userEmail,
         userAvatar,
         userProfileText,
+        accountCreatedAt,
         habits,
         tasks,
         habitProofs,
@@ -875,6 +879,7 @@ export default function App() {
     userEmail,
     userAvatar,
     userProfileText,
+    accountCreatedAt,
     habits,
     tasks,
     habitProofs,
@@ -1038,9 +1043,39 @@ export default function App() {
     [theme]
   );
 
+  const rememberThemeChoice = useCallback((preference: ThemePreference) => {
+    setThemePreference(preference);
+    try {
+      localStorage.setItem(THEME_PREF_KEY, preference);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const toggleTheme = useCallback(() => {
-    setThemeWithFade(theme === "light" ? "dark" : "light");
-  }, [theme, setThemeWithFade]);
+    const next: ThemeMode = theme === "light" ? "dark" : "light";
+    // A manual change ends "follow the device" for good.
+    rememberThemeChoice(next);
+    setThemeWithFade(next);
+  }, [theme, setThemeWithFade, rememberThemeChoice]);
+
+  const handleChooseTheme = useCallback(
+    (preference: ThemePreference) => {
+      rememberThemeChoice(preference);
+      setThemeWithFade(preference === "system" ? readDeviceTheme() : preference);
+      setThemePromptOpen(false);
+    },
+    [rememberThemeChoice, setThemeWithFade]
+  );
+
+  // A choice from the settings screen is a manual one too.
+  const handleSetTheme = useCallback(
+    (next: ThemeMode) => {
+      rememberThemeChoice(next);
+      setThemeWithFade(next);
+    },
+    [rememberThemeChoice, setThemeWithFade]
+  );
 
   const handleToggleBedtimeQuick = useCallback(() => {
     setBedtimeSettings((prev) => {
@@ -1155,6 +1190,7 @@ export default function App() {
     craving: number,
     note: string
   ) => {
+    setLastLoggedHabit({ id: habitId, key: Date.now() });
     const targetHabit = habits.find((h) => h.id === habitId);
     if (targetHabit && outcome !== "relapsed") {
       const prevMilestones = computeHabitMilestones(targetHabit);
@@ -1531,7 +1567,7 @@ export default function App() {
     setHabitProofs(createInitialHabitProofs(INITIAL_HABITS));
     setInsight(INITIAL_INSIGHT);
     setMessages(INITIAL_MESSAGES);
-    setUserFirstName("عمر");
+    setUserFirstName("");
     setUserLastName("");
     setUserAvatar(null);
     setUserProfileText("");
@@ -1541,7 +1577,7 @@ export default function App() {
     setTriggeredKeys([]);
     setSnoozedUntil({});
     setJoinedChallengeIds(["ch-smoke-free"]);
-    setReflections(createInitialReflections());
+    setReflections([]);
     setFocusHistory(createInitialFocusHistory());
     setNewlyUnlockedTrophyId(null);
     knownUnlockedTrophiesRef.current = new Set(
@@ -1683,6 +1719,8 @@ export default function App() {
           backendTokenRef.current = null;
           backendHydratedRef.current = false;
           setBackendStatus("off");
+          // The photo belongs to the account that signed in, so it leaves with it.
+          setUserAvatar(null);
           setScreen(ScreenId.WELCOME);
         }}
       >
@@ -1713,6 +1751,8 @@ export default function App() {
           <HabitsScreen
             lang={lang}
             habits={habits}
+            accountStartDate={accountCreatedAt}
+            lastLoggedHabit={lastLoggedHabit}
             habitProofs={habitProofs}
             reminders={notificationSettings.reminders}
             globalRemindersEnabled={notificationSettings.globalEnabled}
@@ -1809,7 +1849,7 @@ export default function App() {
             onUpdateNotificationSettings={setNotificationSettings}
             onUpdateBedtimeSettings={setBedtimeSettings}
             onTriggerTestReminder={fireReminderForHabit}
-            onSetTheme={setThemeWithFade}
+            onSetTheme={handleSetTheme}
             onToggleTheme={toggleTheme}
             onToggleLang={toggleLang}
             onReplayGuide={handleReplayGuide}
@@ -1895,6 +1935,9 @@ export default function App() {
             ? "جارٍ الاتصال…"
             : "فشل الاتصال — أعد تسجيل الدخول"}
         </div>
+      )}
+      {themePromptOpen && themePreference === null && (
+        <ThemeSetupDialog lang={lang} onChoose={handleChooseTheme} />
       )}
       {themeCrossFade && (
         <div

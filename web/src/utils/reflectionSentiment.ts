@@ -12,52 +12,9 @@ export function toReflectionDateKey(date: Date): string {
   )}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+// A new account has no reflections: the user writes them.
 export function createInitialReflections(): DailyReflection[] {
-  const daysAgo = (n: number) => {
-    const d = new Date();
-    d.setHours(22, 15, 0, 0);
-    d.setDate(d.getDate() - n);
-    return toReflectionDateKey(d);
-  };
-
-  return [
-    {
-      id: "ref-init-1",
-      dateKey: daysAgo(1),
-      timestamp: "10:25 م · 10:25 PM",
-      content:
-        "كان المساء أهدأ من أول الأسبوع، شربت شاي أعشاب بدلاً من القهوة ونمت براحة أكبر.",
-      bedtimeMood: 8,
-      sentimentScore: 82,
-    },
-    {
-      id: "ref-init-2",
-      dateKey: daysAgo(2),
-      timestamp: "10:40 م · 10:40 PM",
-      content:
-        "حسيت بضغط بسيط بعد الشغل لكن تمرين التنفس فرق معايا جداً قبل النوم.",
-      bedtimeMood: 7,
-      sentimentScore: 73,
-    },
-    {
-      id: "ref-init-3",
-      dateKey: daysAgo(4),
-      timestamp: "11:05 م · 11:05 PM",
-      content:
-        "يوم متعب شوية والرغبة كانت عالية في وقت متأخر، بس قدرت أتماسك وما أستسلمش.",
-      bedtimeMood: 5,
-      sentimentScore: 56,
-    },
-    {
-      id: "ref-init-4",
-      dateKey: daysAgo(6),
-      timestamp: "10:50 م · 10:50 PM",
-      content:
-        "بداية أسبوع متوترة قليلاً، محتاج ألتزم أكثر بروتين القراءة والبعد عن التوتر بالليل.",
-      bedtimeMood: 5,
-      sentimentScore: 51,
-    },
-  ];
+  return [];
 }
 
 const POSITIVE_MARKERS = [

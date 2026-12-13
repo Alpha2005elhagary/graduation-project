@@ -12,6 +12,8 @@ import { Webhook } from "svix";
 
 const INBOX_CLIENT_ID = "ma3ak-coach-inbox-v1";
 const MAX_REMEMBERED_EVENTS = 200;
+/** Senders that must never get an automatic answer, or two inboxes would answer each other forever. */
+const NO_REPLY_PATTERN = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster)@/i;
 
 let client: AgentMailClient | undefined;
 let inboxPromise: Promise<AgentMail.inboxes.Inbox> | undefined;
@@ -93,6 +95,30 @@ export async function sendAgentMail(input: AgentMailSendInput): Promise<AgentMai
   };
 }
 
+/** Returns why a message must stay unanswered, or undefined when the agent should answer it. */
+function unansweredReason(message: {
+  from: string;
+  inboxId: string;
+  headers?: Record<string, string>;
+}): string | undefined {
+  const sender = (message.from.match(/<([^>]+)>/)?.[1] ?? message.from).trim().toLowerCase();
+  if (!sender) {
+    return "message has no sender";
+  }
+  if (sender === message.inboxId.trim().toLowerCase()) {
+    return "message came from the agent's own inbox";
+  }
+  if (NO_REPLY_PATTERN.test(sender)) {
+    return "sender is a no-reply address";
+  }
+  for (const [name, value] of Object.entries(message.headers ?? {})) {
+    if (name.toLowerCase() === "auto-submitted" && value.trim().toLowerCase() !== "no") {
+      return "message is auto-submitted";
+    }
+  }
+  return undefined;
+}
+
 export type AgentMailWebhookPayload = Record<string, unknown>;
 
 /** Verifies the svix-id / svix-timestamp / svix-signature headers against the raw body. */
@@ -150,6 +176,13 @@ export async function handleAgentMailEvent(
 
   const received = serialization.events.MessageReceivedEvent.parseOrThrow(event);
   const message = received.message;
+
+  // Replying to our own mail or to an auto-responder would start a mail loop.
+  const unanswered = unansweredReason(message);
+  if (unanswered) {
+    return { acted: false, eventId, eventType, skippedReason: unanswered };
+  }
+
   const subject = message.subject?.trim();
 
   const replyText = [

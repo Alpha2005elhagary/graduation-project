@@ -54,6 +54,13 @@ const decodeJwt = (token: string): JwtClaims => {
   }
 };
 
+/**
+ * Email of the account that owns a token. The app keeps local data per
+ * account with it, so one user never sees another user's copy.
+ */
+export const getTokenEmail = (token: string): string =>
+  (decodeJwt(token).email ?? "").trim().toLowerCase();
+
 const toProfile = (claims: JwtClaims): GoogleProfile => {
   const meta = claims.user_metadata ?? {};
   const fullName = (meta.full_name ?? meta.name ?? "").trim();

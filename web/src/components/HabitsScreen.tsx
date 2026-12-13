@@ -57,6 +57,10 @@ function isHabitLoggedToday(habit: Habit, todayKey: string): boolean {
 interface HabitsScreenProps {
   lang: Language;
   habits: Habit[];
+  // Start of the account record. Earlier days are left out of the calendar.
+  accountStartDate?: string | null;
+  // The habit logged last, from any screen.
+  lastLoggedHabit?: { id: string; key: number } | null;
   habitProofs: HabitProofRecord[];
   reminders?: HabitReminder[];
   globalRemindersEnabled?: boolean;
@@ -91,6 +95,7 @@ interface HabitsScreenProps {
 export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   lang,
   habits,
+  accountStartDate,
   habitProofs,
   reminders = [],
   globalRemindersEnabled = true,
@@ -116,9 +121,10 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<"all" | HabitCategory>(
     "all"
   );
-  const [selectedCalendarHabitId, setSelectedCalendarHabitId] = useState<string>(
-    habits.find((h) => !h.archived)?.id ?? habits[0]?.id ?? ""
-  );
+  // The calendar starts on "all": every logged habit marks the day, so the day
+  // the user just recorded is always the day the calendar shows.
+  const [selectedCalendarHabitId, setSelectedCalendarHabitId] =
+    useState<string>("all");
   const [detailsHabitId, setDetailsHabitId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(true);
   const [archiveFeedback, setArchiveFeedback] = useState<{
@@ -392,6 +398,8 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
     e.preventDefault();
     if (!activeHabit) return;
     onLogHabit(activeHabit.id, outcome, mood, craving, note.trim());
+    // Do not switch the calendar to one habit: the grid shows every logged
+    // habit, so the day the user just recorded keeps all its marks.
     setActiveHabit(null);
   };
 
@@ -964,6 +972,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           lang={lang}
           habits={calendarHabits}
           selectedHabitId={selectedCalendarHabitId}
+          accountStartDate={accountStartDate}
           onSelectHabit={setSelectedCalendarHabitId}
         />
       </div>

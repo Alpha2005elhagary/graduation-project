@@ -52,7 +52,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   theme,
   defaultFirstName,
   defaultLastName,
-  defaultEmail = "omar@ma3ak.app",
+  defaultEmail = "",
   onToggleLang,
   onToggleTheme,
   onBack,
@@ -62,9 +62,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const isRtl = lang === "ar";
 
   const [mode, setMode] = useState<AuthViewMode>("login");
-  const [firstName, setFirstName] = useState(defaultFirstName);
-  const [lastName, setLastName] = useState(defaultLastName);
-  const [email, setEmail] = useState(defaultEmail || "omar@ma3ak.app");
+  // A new account starts with empty name fields. An old name from this
+  // browser must not look like it already belongs to the new user.
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
@@ -100,7 +102,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (submitting) return;
     resetFeedback();
 
-    const cleanEmail = email.trim() || "omar@ma3ak.app";
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setErrorMsg(
+        lang === "ar" ? "يرجى إدخال البريد الإلكتروني." : "Please enter your email."
+      );
+      return;
+    }
 
     if (mode === "signup") {
       const cleanFirst = firstName.trim();
@@ -183,20 +191,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       }
 
-      const resolvedFirst =
-        data.user.firstName &&
-        !(
-          data.user.email === "omar@ma3ak.app" &&
-          data.user.firstName === "عمر" &&
-          !data.user.lastName &&
-          defaultFirstName
-        )
-          ? data.user.firstName
-          : defaultFirstName || data.user.firstName || (lang === "ar" ? "عمر" : "Omar");
-
-      const resolvedLast =
-        data.user.lastName ||
-        (data.user.email === "omar@ma3ak.app" ? defaultLastName : "");
+      const resolvedFirst = data.user.firstName || defaultFirstName || "";
+      const resolvedLast = data.user.lastName || defaultLastName || "";
 
       // Keep the session alive after the 1-hour access token ends.
       storeRefreshToken(data.refreshToken);

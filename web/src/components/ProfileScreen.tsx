@@ -23,6 +23,7 @@ import {
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
 import { calculateLevelProgress } from "../utils/leveling";
+import { resizeAvatarToDataUrl } from "../utils/avatar";
 import { evaluateTrophies } from "../utils/trophies";
 import {
   ExportRangeDays,
@@ -97,6 +98,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [draftLastName, setDraftLastName] = useState(lastName);
   const [draftNote, setDraftNote] = useState(userProfileText);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
 
   const [rangeDays, setRangeDays] = useState<ExportRangeDays>(30);
   const [analyzing, setAnalyzing] = useState(false);
@@ -212,22 +215,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     accept="image/*"
                     aria-label={t.profile.changePhoto}
                     className="sr-only"
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const file = e.target.files?.[0];
-                      if (!file) return;
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        if (typeof reader.result === "string") {
-                          onUpdateAvatar(reader.result);
-                        }
-                      };
-                      reader.readAsDataURL(file);
                       e.target.value = "";
+                      if (!file || !onUpdateAvatar) return;
+                      setPhotoError(null);
+                      setPhotoLoading(true);
+                      try {
+                        // Shrunk to a small JPEG, so this account's photo
+                        // saves without a quota or request-size error.
+                        const dataUrl = await resizeAvatarToDataUrl(file);
+                        onUpdateAvatar(dataUrl);
+                      } catch {
+                        setPhotoError(
+                          isAr
+                            ? "تعذر تحميل الصورة. اختر صورة أصغر من 15 ميجابايت."
+                            : "Could not load the photo. Choose an image smaller than 15 MB."
+                        );
+                      } finally {
+                        setPhotoLoading(false);
+                      }
                     }}
                   />
-                  <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity pointer-events-none">
-                    <Camera className="w-5 h-5" />
-                  </span>
+                  {photoLoading ? (
+                    <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center pointer-events-none">
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    </span>
+                  ) : (
+                    <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity pointer-events-none">
+                      <Camera className="w-5 h-5" />
+                    </span>
+                  )}
                   <span
                     aria-hidden="true"
                     className="absolute -top-1 -start-1 w-7 h-7 rounded-full bg-white dark:bg-[#0F172A] border border-slate-200/90 dark:border-[#2A374C] text-slate-600 dark:text-slate-200 ring-2 ring-white dark:ring-[#182235] shadow-xs flex items-center justify-center group-hover/avatar:border-[#14B8A6] group-hover/avatar:text-[#14B8A6] transition-colors pointer-events-none"
@@ -255,6 +273,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
                 {userName}
               </h1>
+
+              {photoError && (
+                <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                  {photoError}
+                </p>
+              )}
 
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 <span>

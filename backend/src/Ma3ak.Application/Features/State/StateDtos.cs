@@ -127,4 +127,6 @@ public sealed record PersistedStateDto(
     Dictionary<string, long> SnoozedUntil,
     List<string> JoinedChallengeIds,
     List<DailyReflectionDto> Reflections,
-    List<FocusSessionRecordDto> FocusHistory);
+    List<FocusSessionRecordDto> FocusHistory,
+    // When the account was created. The calendar starts its record from this day.
+    string? AccountCreatedAt = null);

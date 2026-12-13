@@ -66,7 +66,8 @@ public sealed class StateService : IStateService
             SnoozedUntil: ParseSnoozedUntil(profile?.SnoozedUntilJson),
             JoinedChallengeIds: joined,
             Reflections: reflections.Select(StateMappers.ToDto).ToList(),
-            FocusHistory: focus.Select(StateMappers.ToDto).ToList());
+            FocusHistory: focus.Select(StateMappers.ToDto).ToList(),
+            AccountCreatedAt: profile?.CreatedAt.ToString("O"));
     }
 
     public async Task SaveStateAsync(Guid userId, PersistedStateDto state, CancellationToken ct = default)

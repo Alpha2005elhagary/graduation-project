@@ -24,6 +24,7 @@ import {
 } from "../types";
 import { TRANSLATIONS } from "../i18n";
 import { calculateLevelProgress } from "../utils/leveling";
+import { resizeAvatarToDataUrl } from "../utils/avatar";
 import { Logo } from "./Logo";
 import { ProfileLevelIcon, TIER_VISUALS } from "./ProfileLevelIcon";
 
@@ -44,44 +45,6 @@ interface SidebarLayoutProps {
   onToggleLang: () => void;
   onLogout: () => void;
   children: React.ReactNode;
-}
-
-function resizeAvatarToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("read_failed"));
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      if (!result) {
-        reject(new Error("empty_result"));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxSize = 240;
-          const scale = Math.min(maxSize / img.width, maxSize / img.height, 1);
-          const width = Math.max(1, Math.round(img.width * scale));
-          const height = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            resolve(result);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", 0.85));
-        } catch {
-          resolve(result);
-        }
-      };
-      img.onerror = () => resolve(result);
-      img.src = result;
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 export const SidebarLayout: React.FC<SidebarLayoutProps> = ({

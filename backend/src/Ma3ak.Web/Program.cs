@@ -83,7 +83,14 @@ builder.Services.AddResponseCompression(options =>
     options.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
 });
 
-builder.Services.AddControllersWithViews();
+builder.Services
+    .AddControllersWithViews()
+    .AddJsonOptions(options =>
+    {
+        // A missing property must not reject the whole save. The app always
+        // sends the full state, but an older local copy may lack a new field.
+        options.JsonSerializerOptions.RespectRequiredConstructorParameters = false;
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {

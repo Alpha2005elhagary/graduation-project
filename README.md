@@ -153,6 +153,26 @@ cd web && E2E_EMAIL=... E2E_PASSWORD=... npx playwright test   # E2E حقيقي
 
 ---
 
+### اختبار على متصفح Browserless (اختياري)
+
+مشروع Playwright فيه project اسمه `browserless` بيوصل بمتصفح مُدار على
+[Browserless](https://browserless.io) عن طريق CDP بدل المتصفح المحلي.
+
+1. اعمل حساب مجاني وخد الـ API token من <https://browserless.io/account/>.
+2. حط التوكن في `web/.env` (المستثنى من Git) أو في البيئة:
+
+```powershell
+cd web
+$env:BROWSERLESS_TOKEN = "<التوكن>"
+npm run test:e2e:browserless
+```
+
+الاختبار `web/e2e/browserless.spec.ts` بيفتح صفحة عامة (`example.com`) ويتأكد
+من عنوانها. من غير `BROWSERLESS_TOKEN` بيتخطّى (skipped)، و`npm run test:e2e`
+بيفضل بيشغّل اختبار التطبيق على المتصفح المحلي لأنه بيفتح `127.0.0.1:5080`
+اللي مش متاح من متصفح سحابي.
+
+---
 ## 7. قاعدة البيانات (Supabase)
 
 - `database/schema.sql` — 17 جدولاً + RLS + triggers + Storage bucket `proofs` + seed.

@@ -85,6 +85,21 @@ export function formatChatTimestamp(value: string, lang: "ar" | "en"): string {
   return `${shortDate} · ${time}`;
 }
 
+/**
+ * The calendar day (yyyy-mm-dd) of a moment in Cairo time. The calendar uses
+ * the same key as a saved check-in, so a logged day always marks its own cell.
+ */
+export function toCairoDateKey(value: string | Date = new Date()): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: EGYPT_TIMEZONE,
+  }).format(date);
+}
+
 export function getTodayDateKey(_tz?: string): string {
   const now = new Date();
   const parts = new Intl.DateTimeFormat("en-CA", {

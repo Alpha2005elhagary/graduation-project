@@ -99,12 +99,12 @@ builder.Services.AddSwaggerGen(c =>
         Title = "Ma3ak API",
         Version = "v1",
         Description =
-            "واجهة معك الخلفية (.NET 10 / Clean Architecture).\n\n" +
-            "طريقة الاختبار:\n" +
-            "1) نفّذ POST /api/auth/login (أو /api/auth/register أولاً).\n" +
-            "2) انسخ accessToken من الاستجابة.\n" +
-            "3) اضغط زر Authorize بالأعلى والصق التوكن فقط (بدون كلمة Bearer).\n" +
-            "4) جرّب أي endpoint محمي مثل /api/state أو /api/me.",
+            "MA3AK backend API (.NET 10 / Clean Architecture).\n\n" +
+            "How to test:\n" +
+            "1) Call POST /api/auth/login (or /api/auth/register first).\n" +
+            "2) Copy accessToken from the response.\n" +
+            "3) Press Authorize at the top and paste the token only (no Bearer word).\n" +
+            "4) Try any protected route, for example /api/state or /api/me.",
     });
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {

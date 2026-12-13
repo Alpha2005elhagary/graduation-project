@@ -144,7 +144,8 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   // Add Habit Modal state
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
-  const newNameRef = useRef("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const newNameRef = useRef("")
   // Keep ref in sync with state so the debounced AI call always uses the latest value
   // without re-running the effect on every keystroke (which caused flash).
   useEffect(() => { newNameRef.current = newName; }, [newName]);
@@ -405,14 +406,28 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
 
   const handleCreateHabit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    const trimmedName = newName.trim();
+    if (!trimmedName) return;
+    // Two habits with the same name are hard to tell apart in the calendar,
+    // the reminders and the reports, so ask the user to pick another name.
+    const normalizedName = trimmedName.toLocaleLowerCase();
+    const nameTaken = habits.some(
+      (h) =>
+        h.nameAr.trim().toLocaleLowerCase() === normalizedName ||
+        h.nameEn.trim().toLocaleLowerCase() === normalizedName
+    );
+    if (nameTaken) {
+      setAddError(t.habits.duplicateHabitName);
+      return;
+    }
     onAddHabit(
-      newName.trim(),
+      trimmedName,
       newType,
       Math.max(1, Number(newGoal) || 21),
       newCategory
     );
     setNewName("");
+    setAddError(null);
     setNewType("build");
     setNewCategory("health");
     setNewGoal(21);
@@ -446,7 +461,10 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           <button
             type="button"
             data-testid="add-habit-btn"
-            onClick={() => setAddOpen(true)}
+            onClick={() => {
+              setAddError(null);
+              setAddOpen(true);
+            }}
             className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -595,6 +613,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
               if (categoryFilter !== "all") {
                 setNewCategory(categoryFilter);
               }
+              setAddError(null);
               setAddOpen(true);
             }}
             className="min-h-[40px] px-5 py-2 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
@@ -1219,10 +1238,27 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                 required
                 data-testid="habit-name-input"
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                  if (addError) setAddError(null);
+                }}
                 placeholder={t.habits.newHabitNamePlaceholder}
-                className="w-full h-12 px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500"
+                aria-invalid={addError ? true : undefined}
+                className={`w-full h-12 px-4 rounded-2xl border bg-slate-50 dark:bg-slate-900/60 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 transition-colors ${
+                  addError
+                    ? "border-rose-400 dark:border-rose-500 focus:ring-rose-500/40 focus:border-rose-500"
+                    : "border-slate-200 dark:border-slate-700 focus:ring-teal-500/40 focus:border-teal-500"
+                }`}
               />
+              {addError && (
+                <p
+                  role="alert"
+                  data-testid="habit-name-error"
+                  className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400"
+                >
+                  {addError}
+                </p>
+              )}
             </div>
 
             <div>

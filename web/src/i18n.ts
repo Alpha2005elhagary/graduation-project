@@ -361,6 +361,8 @@ export const TRANSLATIONS = {
       newHabitTitle: "إضافة عادة جديدة",
       newHabitName: "اسم العادة",
       newHabitNamePlaceholder: "مثال: المشي 20 دقيقة",
+      duplicateHabitName:
+        "فيه عادة تانية بنفس الاسم. غيّر الاسم شوية عشان تقدر تفرق بينهم.",
       newHabitType: "نوع العادة",
       newHabitGoal: "الهدف (بالأيام)",
       deleteHabitAction: "حذف العادة نهائياً",
@@ -1132,6 +1134,8 @@ export const TRANSLATIONS = {
       newHabitTitle: "Add New Habit",
       newHabitName: "Habit Name",
       newHabitNamePlaceholder: "e.g., 20-min evening walk",
+      duplicateHabitName:
+        "Another habit already has this name. Change the name a little so you can tell them apart.",
       newHabitType: "Habit Type",
       newHabitGoal: "Goal (Days)",
       deleteHabitAction: "Delete Habit Permanently",

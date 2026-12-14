@@ -12,6 +12,7 @@
 .
 ├── web/        # الواجهة — React 19 + TypeScript + Vite + Tailwind
 ├── backend/    # الـ API — .NET 10 / ASP.NET Core / Clean Architecture
+├── mobile/     # تطبيق الموبايل — Flutter (Clean Architecture + MVVM + go_router) — اقرأ mobile/README.md
 └── database/   # مخطط Supabase (schema.sql) + ERD
 ```
 
@@ -51,6 +52,18 @@ npm run build               # بيلد للإنتاج
 
 لبناء الواجهة داخل السيرفر: `npm run build` ثم انسخ `dist/` إلى
 `backend/src/Ma3ak.Web/wwwroot/app/`.
+
+### تطبيق الموبايل (Flutter)
+
+```bash
+cd mobile
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://127.0.0.1:5080
+```
+
+- على محاكي أندرويد: `--dart-define=API_BASE_URL=http://10.0.2.2:5080`.
+- التفاصيل والمعمارية والشاشات: `mobile/README.md`.
+- الباك اند يسمح بـ CORS لتشغيل نسخة الويب من التطبيق.
 
 ---
 
@@ -201,6 +214,7 @@ dotnet ef database update \
 | الصوت (TTS) | السيرفر بيرجع ملف صوتي؛ لو فشل، المتصفح بيتكلم |
 | تحويل الكلام لنص (STT) | مع مفتاح `SPEECH__APIKEY` بيشتغل في كل المتصفحات؛ من غيره بيشتغل في Chrome/Edge بس |
 | النشر (Deployment) | خارج نطاق التسليم الحالي |
+| تطبيق الموبايل | Flutter — يدعم أندرويد/iOS/ويب؛ الإدخال الصوتي واجهة فقط، وتسجيل جوجل على الويب فقط |
 
 ---
 

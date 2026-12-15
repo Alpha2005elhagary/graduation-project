@@ -17,6 +17,7 @@ import '../features/help/presentation/views/privacy_help_screen.dart';
 import '../features/home/presentation/views/home_screen.dart';
 import '../features/notifications/presentation/views/notifications_screen.dart';
 import '../features/onboarding/presentation/views/onboarding_goals_screen.dart';
+import '../features/onboarding/presentation/views/onboarding_intro_screen.dart';
 import '../features/onboarding/presentation/views/smart_plan_screen.dart';
 import '../features/profile/presentation/views/edit_profile_screen.dart';
 import '../features/profile/presentation/views/settings_screen.dart';
@@ -38,6 +39,7 @@ class AppRouter {
   final AuthViewModel _auth;
 
   static const List<String> _publicRoutes = <String>[
+    '/onboarding-intro',
     '/welcome',
     '/login',
     '/signup',
@@ -64,6 +66,7 @@ class AppRouter {
     },
     routes: <RouteBase>[
       GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
+      GoRoute(path: '/onboarding-intro', builder: (_, __) => const OnboardingIntroScreen()),
       GoRoute(path: '/welcome', builder: (_, __) => const WelcomeScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/signup', builder: (_, __) => const SignupScreen()),

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/audio/welcome_sound.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/app_widgets.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
 
 /// One slide of the opening sequence.
@@ -185,22 +186,24 @@ class _SlideView extends StatelessWidget {
             opacity: fade,
             child: ScaleTransition(
               scale: scale,
-              child: Container(
-                width: slide.brand ? 116 : 104,
-                height: slide.brand ? 116 : 104,
-                decoration: BoxDecoration(
-                  color: palette.primary,
-                  borderRadius: BorderRadius.circular(slide.brand ? 34 : 30),
-                  boxShadow: <BoxShadow>[
-                    BoxShadow(
-                      color: palette.primary.withValues(alpha: 0.28),
-                      blurRadius: 30,
-                      offset: const Offset(0, 14),
+              child: slide.brand
+                  ? const AppLogo(size: 128)
+                  : Container(
+                      width: 104,
+                      height: 104,
+                      decoration: BoxDecoration(
+                        color: palette.primary,
+                        borderRadius: BorderRadius.circular(30),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: palette.primary.withValues(alpha: 0.28),
+                            blurRadius: 30,
+                            offset: const Offset(0, 14),
+                          ),
+                        ],
+                      ),
+                      child: Icon(slide.icon, color: Colors.white, size: 48),
                     ),
-                  ],
-                ),
-                child: Icon(slide.icon, color: Colors.white, size: slide.brand ? 56 : 48),
-              ),
             ),
           ),
           const SizedBox(height: 34),

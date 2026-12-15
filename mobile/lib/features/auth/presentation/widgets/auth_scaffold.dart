@@ -104,19 +104,7 @@ class AuthBrandIcon extends StatelessWidget {
   const AuthBrandIcon({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final Ma3akPalette c = context.colors;
-    return Container(
-      width: 56,
-      height: 56,
-      decoration: BoxDecoration(
-        color: c.surfaceLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.outlineVariant),
-      ),
-      child: Icon(Icons.person_outline_rounded, color: c.primary, size: 28),
-    );
-  }
+  Widget build(BuildContext context) => const AppLogo(size: 72);
 }
 
 class AuthCard extends StatelessWidget {

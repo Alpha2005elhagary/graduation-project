@@ -141,6 +141,36 @@ class Ma3akPageHeader extends StatelessWidget {
   }
 }
 
+/// The MA3AK mark (two people, navy and teal) on a soft white tile.
+class AppLogo extends StatelessWidget {
+  const AppLogo({super.key, this.size = 64});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final Ma3akPalette c = context.colors;
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.09),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(size * 0.28),
+        border: Border.all(color: c.outlineVariant),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: size * 0.25,
+            offset: Offset(0, size * 0.08),
+          ),
+        ],
+      ),
+      child: Image.asset('assets/images/logo.png', fit: BoxFit.contain),
+    );
+  }
+}
+
 class Ma3akCard extends StatelessWidget {
   const Ma3akCard({super.key, required this.child, this.padding, this.highlighted = false});
 

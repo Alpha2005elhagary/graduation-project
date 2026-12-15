@@ -49,6 +49,7 @@ export const ThemeSetupDialog: React.FC<ThemeSetupDialogProps> = ({
   return (
     <div
       role="dialog"
+      data-testid="theme-setup-dialog"
       aria-modal="true"
       aria-labelledby="theme-setup-title"
       className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-900/50 px-4 py-6 backdrop-blur-sm"
@@ -75,6 +76,7 @@ export const ThemeSetupDialog: React.FC<ThemeSetupDialogProps> = ({
               <button
                 key={option.preference}
                 type="button"
+                data-testid={`theme-setup-${option.preference}`}
                 onClick={() => onChoose(option.preference)}
                 className="w-full min-h-[56px] px-4 py-3 rounded-2xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 hover:border-[#14B8A6] hover:bg-teal-50/60 dark:hover:bg-teal-950/25 transition-colors flex items-center gap-3 text-start cursor-pointer"
               >

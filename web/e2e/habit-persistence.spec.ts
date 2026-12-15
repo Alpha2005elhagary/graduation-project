@@ -7,6 +7,15 @@ import { expect, test } from "@playwright/test";
 const email = process.env.E2E_EMAIL ?? "";
 const password = process.env.E2E_PASSWORD ?? "";
 
+// A fresh browser profile asks how the app should open (light/dark/device).
+async function answerThemeSetup(page: import("@playwright/test").Page) {
+  const dialog = page.locator('[data-testid="theme-setup-dialog"]');
+  if (await dialog.isVisible().catch(() => false)) {
+    await page.locator('[data-testid="theme-setup-system"]').click({ timeout: 5_000 }).catch(() => undefined);
+    await expect(dialog).toHaveCount(0, { timeout: 5_000 });
+  }
+}
+
 // The welcome guide can open on top of any screen and swallow clicks.
 async function closeGuide(page: import("@playwright/test").Page) {
   const close = page.locator('[data-testid="guide-close-btn"]');
@@ -25,6 +34,7 @@ test("a new habit survives a page reload", async ({ page }) => {
   // A fresh browser profile opens on the welcome screen; #screen=auth goes
   // straight to the sign-in form, the same deep link the app itself writes.
   await page.goto("/#screen=auth");
+  await answerThemeSetup(page);
   await page.locator("#auth-email-input").fill(email);
   await page.locator("#auth-password-input").fill(password);
   await page.locator('[data-testid="auth-submit-btn"]').click();
@@ -58,6 +68,7 @@ test("a new habit survives a page reload", async ({ page }) => {
   // Give the debounced save time to reach the API before the reload.
   await page.waitForTimeout(1_500);
   await page.reload();
+  await answerThemeSetup(page);
 
   const cardAfterReload = page
     .locator('[data-testid^="habit-card-"]')

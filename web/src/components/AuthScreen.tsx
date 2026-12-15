@@ -27,6 +27,38 @@ const isStrongPassword = (value: string) =>
   /\d/.test(value) &&
   /[^A-Za-z0-9\s]/.test(value);
 
+/**
+ * The API sends `error` as a code (e.g. `auth.invalid_credentials`) and
+ * `message` as the readable text. Translate the known codes and prefer the
+ * readable message so the user never sees a raw code.
+ */
+const apiErrorText = (
+  data: { error?: string; message?: string },
+  lang: Language,
+  fallback: string
+) => {
+  const message = (data.message || "").trim();
+  const code = (data.error || "").trim();
+  const lower = message.toLowerCase();
+  if (
+    lower.includes("already") &&
+    (lower.includes("registered") || lower.includes("exists"))
+  ) {
+    return lang === "ar"
+      ? "يوجد حساب بهذا البريد الإلكتروني بالفعل. سجّل الدخول من فضلك."
+      : "An account with this email already exists. Sign in instead.";
+  }
+  if (
+    code === "auth.invalid_credentials" ||
+    lower.includes("invalid login credentials")
+  ) {
+    return TRANSLATIONS[lang].auth.invalidCredentialsError;
+  }
+  if (message) return message;
+  if (code && !code.startsWith("auth.")) return code;
+  return fallback;
+};
+
 interface AuthScreenProps {
   lang: Language;
   theme: ThemeMode;
@@ -139,12 +171,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         });
         const data = (await res.json()) as {
           error?: string;
+          message?: string;
           accessToken?: string;
           refreshToken?: string;
           user?: { firstName: string; lastName: string; email: string };
         };
         if (!res.ok || !data.user) {
-          setErrorMsg(data.error || t.auth.invalidCredentialsError);
+          setErrorMsg(apiErrorText(data, lang, t.auth.invalidCredentialsError));
           return;
         }
         // Keep the session alive after the 1-hour access token ends.
@@ -182,12 +215,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       });
       const data = (await res.json()) as {
         error?: string;
+        message?: string;
         accessToken?: string;
         refreshToken?: string;
         user?: { firstName: string; lastName: string; email: string };
       };
       if (!res.ok || !data.user) {
-        setErrorMsg(data.error || t.auth.invalidCredentialsError);
+        setErrorMsg(apiErrorText(data, lang, t.auth.invalidCredentialsError));
         return;
       }
 

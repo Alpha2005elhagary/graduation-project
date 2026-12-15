@@ -10,6 +10,7 @@ import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
 import '../../domain/entities/auth_session.dart';
 import '../viewmodels/auth_view_model.dart';
 import '../widgets/auth_scaffold.dart';
+import '../widgets/google_sign_in_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -102,21 +103,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 20),
-                  _GoogleButton(
+                  GoogleSignInButton(
                     onTap: _googleSignIn,
                     loading: auth.busy,
                   ),
                   const SizedBox(height: 18),
-                  Row(
-                    children: <Widget>[
-                      const Expanded(child: Divider()),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(s.t('or'), style: Theme.of(context).textTheme.bodySmall),
-                      ),
-                      const Expanded(child: Divider()),
-                    ],
-                  ),
+                  const AuthOrDivider(),
                   const SizedBox(height: 18),
                   if (error != null) Ma3akErrorText(error),
                   Text(s.t('email'), style: Theme.of(context).textTheme.labelLarge),
@@ -173,41 +165,3 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class _GoogleButton extends StatelessWidget {
-  const _GoogleButton({required this.onTap, this.loading = false});
-
-  final VoidCallback onTap;
-  final bool loading;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppStrings s = AppStrings.of(context);
-    final Ma3akPalette c = context.colors;
-    return OutlinedButton(
-      onPressed: loading ? null : onTap,
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(52),
-        shape: const StadiumBorder(),
-        side: BorderSide(color: c.outlineVariant),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          if (loading)
-            SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: c.primary),
-            )
-          else
-            Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.primary)),
-          const SizedBox(width: 10),
-          Text(
-            s.t(loading ? 'google_signing_in' : 'google_continue'),
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-        ],
-      ),
-    );
-  }
-}

@@ -56,11 +56,17 @@ class AuthScaffold extends StatelessWidget {
                       ),
                       const Spacer(),
                       if (showBack)
-                        TextButton.icon(
-                          onPressed: onBack ?? () => Navigator.of(context).maybePop(),
-                          iconAlignment: IconAlignment.end,
-                          icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                          label: Text(s.t('back')),
+                        Flexible(
+                          child: TextButton.icon(
+                            onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+                            iconAlignment: IconAlignment.end,
+                            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                            label: Text(
+                              s.t('back'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -152,8 +158,9 @@ class AuthSwitchLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         Text(label, style: Theme.of(context).textTheme.bodyMedium),
         TextButton(onPressed: onTap, child: Text(action)),

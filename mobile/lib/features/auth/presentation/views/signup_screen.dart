@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -6,8 +7,10 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
+import '../../domain/entities/auth_session.dart';
 import '../viewmodels/auth_view_model.dart';
 import '../widgets/auth_scaffold.dart';
+import '../widgets/google_sign_in_button.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -31,6 +34,33 @@ class _SignupScreenState extends State<SignupScreen> {
     _email.dispose();
     _password.dispose();
     super.dispose();
+  }
+
+  Future<void> _googleSignUp() async {
+    final AppStrings s = AppStrings.of(context);
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('google_unavailable'))),
+      );
+      return;
+    }
+    final AuthViewModel auth = context.read<AuthViewModel>();
+    final bool ok = await auth.signInWithGoogle();
+    if (!mounted || !ok) return;
+
+    final AppStateViewModel state = context.read<AppStateViewModel>();
+    await state.load();
+    final AuthUser? user = auth.user;
+    if (mounted && user != null && state.state.userFirstName.trim().isEmpty) {
+      state.greet(AuthIdentity(
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      ));
+    }
+    if (!mounted) return;
+    final bool isNew = state.state.habits.isEmpty && state.state.userProfileText.trim().isEmpty;
+    context.go(isNew ? '/onboarding' : '/home');
   }
 
   Future<void> _submit() async {
@@ -84,6 +114,13 @@ class _SignupScreenState extends State<SignupScreen> {
                 style: Theme.of(context).textTheme.headlineMedium,
               ),
               const SizedBox(height: 20),
+              GoogleSignInButton(
+                onTap: _googleSignUp,
+                loading: auth.busy,
+              ),
+              const SizedBox(height: 18),
+              const AuthOrDivider(),
+              const SizedBox(height: 18),
               if (error != null) Ma3akErrorText(error),
               Row(
                 children: <Widget>[

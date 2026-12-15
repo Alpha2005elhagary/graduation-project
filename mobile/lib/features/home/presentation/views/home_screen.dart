@@ -47,6 +47,10 @@ class HomeScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
           children: <Widget>[
+            if (stateVm.error != null || stateVm.saveError != null) ...<Widget>[
+              Ma3akCard(child: Ma3akErrorText(stateVm.error ?? stateVm.saveError!)),
+              const SizedBox(height: 14),
+            ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[

@@ -42,12 +42,12 @@ class SharedPreferencesTokenStorage implements TokenStorage {
 class LocalJsonCache {
   LocalJsonCache(this._prefs);
 
-  static const String _stateKey = 'ma3ak_state_cache';
+  static const String stateKey = 'ma3ak_state_cache';
 
   final SharedPreferences _prefs;
 
   Map<String, dynamic>? readState() {
-    final String? raw = _prefs.getString(_stateKey);
+    final String? raw = _prefs.getString(stateKey);
     if (raw == null) return null;
     try {
       return jsonDecode(raw) as Map<String, dynamic>;
@@ -57,7 +57,7 @@ class LocalJsonCache {
   }
 
   Future<void> writeState(Map<String, dynamic> state) =>
-      _prefs.setString(_stateKey, jsonEncode(state));
+      _prefs.setString(stateKey, jsonEncode(state));
 
-  Future<void> clearState() => _prefs.remove(_stateKey);
+  Future<void> clearState() => _prefs.remove(stateKey);
 }

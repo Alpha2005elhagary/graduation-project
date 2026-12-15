@@ -49,7 +49,13 @@ class HabitDetailsScreen extends StatelessWidget {
       if (h.checkIns.any((HabitCheckIn ch) => ch.dateKey == key && ch.outcome != 'relapsed')) hits += 1;
     }
     final int commitment = ((hits / 7) * 100).round();
-    const List<String> dayLabels = <String>['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];
+    final List<String> dayLabels = arabic
+        ? const <String>['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س']
+        : const <String>['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    String? reminderTime;
+    for (final HabitReminder r in stateVm.state.notificationSettings.reminders) {
+      if (r.habitId == h.id && r.enabled) reminderTime = r.time;
+    }
 
     return Scaffold(
       body: SafeArea(
@@ -58,7 +64,22 @@ class HabitDetailsScreen extends StatelessWidget {
             Ma3akPageHeader(
               title: s.t('habit_details'),
               trailing: IconButton(
-                onPressed: () {
+                onPressed: () async {
+                  final bool? ok = await showDialog<bool>(
+                    context: context,
+                    builder: (BuildContext ctx) => AlertDialog(
+                      title: Text(s.t('delete')),
+                      content: Text(s.pick(
+                        ar: 'هيتم حذف العادة وسجلها. هل أنت متأكد؟',
+                        en: 'This deletes the habit and its history. Are you sure?',
+                      )),
+                      actions: <Widget>[
+                        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.t('cancel'))),
+                        FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.t('confirm'))),
+                      ],
+                    ),
+                  );
+                  if (ok != true || !context.mounted) return;
                   stateVm.deleteHabit(h.id);
                   Navigator.of(context).maybePop();
                 },
@@ -78,10 +99,11 @@ class HabitDetailsScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(h.name(arabic ? 'ar' : 'en'), style: Theme.of(context).textTheme.headlineSmall),
-                            Text(
-                              s.pick(ar: 'تذكير يومي · 9:00 ص', en: 'Daily reminder · 9:00 AM'),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
+                            if (reminderTime != null)
+                              Text(
+                                s.pick(ar: 'تذكير يومي · $reminderTime', en: 'Daily reminder · $reminderTime'),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                           ],
                         ),
                       ),

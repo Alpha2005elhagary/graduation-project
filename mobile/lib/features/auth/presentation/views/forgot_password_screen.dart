@@ -51,8 +51,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       _localError = null;
       _info = null;
     });
-    final String? preview = await context.read<AuthViewModel>().sendResetCode(_email.text);
+    final AuthViewModel auth = context.read<AuthViewModel>();
+    final String? preview = await auth.sendResetCode(_email.text);
     if (!mounted) return;
+    // Only move to the code step when the server accepted the email.
+    if (auth.error != null) return;
     setState(() {
       _codeSent = true;
       if (preview != null && preview.isNotEmpty) {

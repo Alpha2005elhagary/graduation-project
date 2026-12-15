@@ -6,11 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
 import 'app/dependencies.dart';
 import 'features/app_state/presentation/viewmodels/app_state_view_model.dart';
-import 'features/auth/presentation/viewmodels/auth_view_model.dart';
 import 'features/auth/domain/entities/auth_session.dart';
+import 'features/auth/presentation/viewmodels/auth_view_model.dart';
+import 'superwall_setup.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  configureSuperwall();
   final SharedPreferences prefs = await SharedPreferences.getInstance();
   final AppDependencies dependencies = AppDependencies.create(prefs);
 

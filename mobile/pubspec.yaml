@@ -18,6 +18,7 @@ dependencies:
   intl: ^0.20.2
   audioplayers: ^6.8.1
   google_sign_in: ^7.2.0
+  superwallkit_flutter: 2.9.0
 
 dev_dependencies:
   flutter_test:

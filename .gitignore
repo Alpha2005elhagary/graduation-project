@@ -2,6 +2,7 @@ node_modules
 dist
 .DS_Store
 *.local
+.env
 
 
 # web (React/Vite)
@@ -25,3 +26,6 @@ web/.aistudio/
 web/test-results/
 web/playwright-report/
 web/blob-report/
+
+# Flutter build output
+mobile/android/build/

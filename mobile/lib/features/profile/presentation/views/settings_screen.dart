@@ -152,7 +152,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   OutlinedButton(
-                    onPressed: stateVm.resetData,
+                    onPressed: () async {
+                      final bool? ok = await showDialog<bool>(
+                        context: context,
+                        builder: (BuildContext ctx) => AlertDialog(
+                          title: Text(s.t('reset_data')),
+                          content: Text(s.pick(
+                            ar: 'هيتم حذف كل العادات والمهام والملاحظات. هل أنت متأكد؟',
+                            en: 'This deletes all your habits, tasks and notes. Are you sure?',
+                          )),
+                          actions: <Widget>[
+                            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.t('cancel'))),
+                            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.t('confirm'))),
+                          ],
+                        ),
+                      );
+                      if (ok == true) stateVm.resetData();
+                    },
                     style: OutlinedButton.styleFrom(
                       foregroundColor: c.error,
                       side: BorderSide(color: c.error),
@@ -175,6 +191,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 await stateVm.flush();
                 if (!context.mounted) return;
                 await context.read<AuthViewModel>().signOut();
+                stateVm.clear();
                 if (context.mounted) context.go('/welcome');
               },
               icon: Icon(Icons.logout_rounded, color: c.error),

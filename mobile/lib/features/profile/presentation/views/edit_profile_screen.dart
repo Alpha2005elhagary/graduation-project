@@ -54,21 +54,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Align(
-                          child: Column(
-                            children: <Widget>[
-                              Container(
-                                width: 84,
-                                height: 84,
-                                decoration: BoxDecoration(shape: BoxShape.circle, color: c.secondaryContainer),
-                                child: Icon(Icons.person_outline_rounded, size: 40, color: c.primary),
-                              ),
-                              TextButton(
-                                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(s.t('change_photo'))),
-                                ),
-                                child: Text(s.t('change_photo')),
-                              ),
-                            ],
+                          child: Container(
+                            width: 84,
+                            height: 84,
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: c.secondaryContainer),
+                            child: Icon(Icons.person_outline_rounded, size: 40, color: c.primary),
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -82,8 +72,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         const SizedBox(height: 14),
                         Text(s.t('email'), style: Theme.of(context).textTheme.labelLarge),
                         const SizedBox(height: 6),
-                        TextField(
-                          controller: TextEditingController(text: stateVm.state.userEmail),
+                        TextFormField(
+                          initialValue: stateVm.state.userEmail,
                           enabled: false,
                           textDirection: TextDirection.ltr,
                         ),

@@ -293,6 +293,17 @@ class AppStateViewModel extends ChangeNotifier {
     _update(const AppState());
   }
 
+  /// Drops the in-memory state when the user signs out, without saving it.
+  void clear() {
+    _state = const AppState();
+    _loaded = false;
+    _loading = false;
+    _error = null;
+    _saveError = null;
+    _dirty = false;
+    notifyListeners();
+  }
+
   // ---------------------------------------------------------------- helpers
   void _update(AppState next) {
     _state = next;

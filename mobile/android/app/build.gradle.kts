@@ -27,6 +27,10 @@ android {
 
     buildTypes {
         release {
+            // Disable R8 minification: it strips Room-generated database impl classes
+            // (e.g. WorkDatabase_Impl from androidx.work), causing startup crashes.
+            isMinifyEnabled = false
+            isShrinkResources = false
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")

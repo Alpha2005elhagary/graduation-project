@@ -86,6 +86,123 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+// --- RouterPlus gateway (https://api.routerplus.com/v1) ---
+// One OpenAI-compatible endpoint and one key for every major model.
+// The key comes from the ROUTERPLUS_API_KEY environment variable on the server.
+// No free credit: add at least $25 at ROUTERPLUS_BILLING_URL before a test call.
+const ROUTERPLUS_BASE_URL = "https://api.routerplus.com/v1";
+const ROUTERPLUS_BILLING_URL = "https://app.routerplus.com/console/billing";
+
+function getRouterPlusConfig(): { apiKey: string; model: string; maxTokens: number } | null {
+  const apiKey = (process.env.ROUTERPLUS_API_KEY ?? "").trim();
+  if (!apiKey) return null;
+  return {
+    apiKey,
+    model: (process.env.ROUTERPLUS_MODEL ?? "").trim() || "gpt-4o-mini",
+    maxTokens: 1024,
+  };
+}
+
+interface RouterPlusResult {
+  ok: boolean;
+  reply?: string;
+  status?: number;
+  errorType?: string;
+  error?: string;
+}
+
+async function routerPlusChat(
+  systemPrompt: string,
+  messages: IncomingMessage[],
+  sessionId?: string
+): Promise<RouterPlusResult> {
+  const config = getRouterPlusConfig();
+  if (!config) {
+    return { ok: false, errorType: "not_configured", error: "ROUTERPLUS_API_KEY is not set." };
+  }
+
+  const body = JSON.stringify({
+    model: config.model,
+    max_tokens: config.maxTokens,
+    messages: [
+      { role: "system", content: systemPrompt },
+      ...messages.map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: m.content,
+      })),
+    ],
+  });
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${config.apiKey}`,
+    "Content-Type": "application/json",
+    "X-Title": "MA3AK",
+  };
+  if (sessionId) headers["x-session-id"] = sessionId;
+
+  const response = await fetch(`${ROUTERPLUS_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers,
+    body,
+  });
+
+  const requestId = response.headers.get("x-request-id") ?? "unknown";
+  const textBody = await response.text();
+
+  if (!response.ok) {
+    let errorType = response.headers.get("x-tm-error-code") ?? undefined;
+    let errorMessage = `RouterPlus returned ${response.status}.`;
+    try {
+      const parsed = JSON.parse(textBody) as {
+        error?: { message?: string; error_type?: string; metadata?: { error_type?: string } };
+      };
+      errorType = parsed.error?.metadata?.error_type ?? parsed.error?.error_type ?? errorType;
+      errorMessage = parsed.error?.message ?? errorMessage;
+    } catch {
+      // Body is not JSON; keep the status-based message.
+    }
+
+    console.error(
+      `RouterPlus call failed status=${response.status} error_type=${errorType ?? "unknown"} request_id=${requestId}`
+    );
+
+    if (errorType === "insufficient_quota") {
+      // 429 insufficient_quota: ask for credit, never retry.
+      return {
+        ok: false,
+        status: 429,
+        errorType,
+        error: `RouterPlus has no credit for this key. Add at least $25 at ${ROUTERPLUS_BILLING_URL} before testing.`,
+      };
+    }
+
+    return { ok: false, status: response.status, errorType, error: errorMessage };
+  }
+
+  try {
+    const parsed = JSON.parse(textBody) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: { cost?: number };
+    };
+    const reply = parsed.choices?.[0]?.message?.content?.trim();
+    console.log(
+      `RouterPlus call ok model=${config.model} request_id=${requestId} cost=${parsed.usage?.cost ?? "n/a"}`
+    );
+    if (!reply) {
+      return { ok: false, status: 502, errorType: "invalid_response", error: "RouterPlus returned an empty reply." };
+    }
+    return { ok: true, reply };
+  } catch {
+    console.error(`RouterPlus returned an unexpected body. request_id=${requestId}`);
+    return {
+      ok: false,
+      status: 502,
+      errorType: "invalid_response",
+      error: "RouterPlus returned an unexpected response.",
+    };
+  }
+}
+
 interface IncomingMessage {
   role: "user" | "assistant";
   content: string;
@@ -479,8 +596,6 @@ async function startServer() {
         lang?: "ar" | "en";
       };
 
-      const ai = getGeminiClient();
-
       const habitsSummary = habits
         .map(
           (h) =>
@@ -518,20 +633,35 @@ Style guidelines:
 - Provide immediate, actionable micro-steps (5-minute delay rule, 4-7-8 breathing, environment shift, reminding them of their stated motivation).
 - Keep replies concise and scannable (2-4 short paragraphs or clean numbered steps).`;
 
-      const contents = messages.map((m) => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }],
-      }));
+      let reply: string | undefined;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents,
-        config: {
-          systemInstruction,
-        },
-      });
+      if (getRouterPlusConfig()) {
+        const result = await routerPlusChat(systemInstruction, messages);
+        if (!result.ok) {
+          res.status(result.status ?? 502).json({
+            error: result.error,
+            ...(result.errorType ? { error_type: result.errorType } : {}),
+          });
+          return;
+        }
+        reply = result.reply;
+      } else {
+        const ai = getGeminiClient();
+        const contents = messages.map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }],
+        }));
 
-      const reply = response.text?.trim();
+        const response = await ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents,
+          config: {
+            systemInstruction,
+          },
+        });
+        reply = response.text?.trim();
+      }
+
       if (!reply) {
         res.status(502).json({
           error:

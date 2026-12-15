@@ -21,6 +21,7 @@ if (envPath is not null) Env.Load(envPath);
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddApplication();
+builder.Services.AddHttpClient<Ma3ak.Web.Services.RouterPlusClient>();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // Behind a hosting proxy (Render/Railway/Cloudflare) the scheme and client IP
@@ -149,7 +150,12 @@ else
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+// Only redirect to HTTPS when HTTPS is actually available (Premium plan / support-activated).
+// On the free tier HTTPS is not enabled, so redirecting would send users to a dead URL.
+if (string.Equals(builder.Configuration["HTTPS_ENABLED"], "true", StringComparison.OrdinalIgnoreCase))
+{
+    app.UseHttpsRedirection();
+}
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();

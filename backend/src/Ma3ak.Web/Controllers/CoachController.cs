@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Ma3ak.Web.Services;
 
 namespace Ma3ak.Web.Controllers;
 
@@ -26,15 +27,18 @@ public sealed class CoachController : ControllerBase
     private readonly IHttpClientFactory _httpFactory;
     private readonly ILogger<CoachController> _logger;
     private readonly IConfiguration _config;
+    private readonly RouterPlusClient _routerPlus;
 
     public CoachController(
         IHttpClientFactory httpFactory,
         ILogger<CoachController> logger,
-        IConfiguration config)
+        IConfiguration config,
+        RouterPlusClient routerPlus)
     {
         _httpFactory = httpFactory;
         _logger = logger;
         _config = config;
+        _routerPlus = routerPlus;
     }
 
     private string SpeechApiKey =>
@@ -136,18 +140,71 @@ public sealed class CoachController : ControllerBase
     }
 
     [HttpPost("chat")]
-    public IActionResult Chat([FromBody] ChatRequest request)
+    public async Task<IActionResult> Chat([FromBody] ChatRequest request, CancellationToken ct)
     {
         var ar = !IsEnglish(request.Lang);
         var habits = request.Habits ?? new List<CoachHabit>();
-        var last = (request.Messages ?? new List<ChatMessage>())
+        var messages = request.Messages ?? new List<ChatMessage>();
+        var last = messages
             .LastOrDefault(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase))
             ?.Content ?? string.Empty;
         var name = string.IsNullOrWhiteSpace(request.UserName) ? (ar ? "صديقي" : "friend") : request.UserName!;
         var best = habits.OrderByDescending(h => h.StreakDays ?? 0).FirstOrDefault();
 
+        if (_routerPlus.IsConfigured && messages.Count > 0)
+        {
+            var systemPrompt = BuildSystemPrompt(request, habits, name, ar);
+            var turns = messages
+                .Where(m => !string.IsNullOrWhiteSpace(m.Content))
+                .Select(m => new RouterPlusClient.Message(
+                    string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user",
+                    m.Content!.Trim()))
+                .ToList();
+
+            try
+            {
+                var result = await _routerPlus.CompleteAsync(systemPrompt, turns, null, ct);
+                if (result.Ok && !string.IsNullOrWhiteSpace(result.Text))
+                {
+                    return Ok(new { reply = result.Text });
+                }
+
+                if (result.InsufficientQuota)
+                {
+                    // 429 insufficient_quota: ask for credit, never retry.
+                    return StatusCode(StatusCodes.Status429TooManyRequests, new
+                    {
+                        error = result.ErrorMessage,
+                        error_type = "insufficient_quota",
+                    });
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning(ex, "RouterPlus coach call failed; using rule-based reply");
+            }
+        }
+
         var reply = BuildReply(last, habits, best, name, ar);
         return Ok(new { reply });
+    }
+
+    private static string BuildSystemPrompt(ChatRequest request, List<CoachHabit> habits, string name, bool ar)
+    {
+        var habitsSummary = habits.Count == 0
+            ? (ar ? "لا توجد عادات مسجلة بعد." : "No habits logged yet.")
+            : string.Join("\n", habits.Select(h =>
+                $"- {h.Name} ({(string.Equals(h.Type, "quit", StringComparison.OrdinalIgnoreCase) ? (ar ? "إقلاع" : "quit") : (ar ? "بناء" : "build"))}): {h.StreakDays ?? 0} " +
+                (ar ? "أيام" : "days") +
+                (h.LastCraving is not null ? (ar ? $"، آخر رغبة: {h.LastCraving}" : $", last craving: {h.LastCraving}") : "") +
+                (h.LastMood is not null ? (ar ? $"، آخر مزاج: {h.LastMood}" : $", last mood: {h.LastMood}") : "")));
+        var profile = string.IsNullOrWhiteSpace(request.UserProfileText)
+            ? (ar ? "لم يكتب المستخدم تفاصيل إضافية بعد." : "No personal reflection provided yet.")
+            : request.UserProfileText!.Trim();
+
+        return ar
+            ? $"أنت \"معاك\" (MA3AK)، مدرب ذكي داعم ومتخصص في بناء العادات الإيجابية والتعافي من العادات السلبية.\nاسم المستخدم: {name}.\nما كتبه المستخدم عن نفسه ودوافعه:\n{profile}\n\nملخص عاداته الحالية:\n{habitsSummary}\n\nأسلوبك:\n- تحدث بالعربية الواضحة والدافئة القريبة من المستخدم.\n- كن عملياً ومباشراً: خطوات صغيرة فورية (قاعدة الـ 5 دقائق، تنفس 4-7-8، تغيير المكان).\n- الرد في 2 إلى 4 فقرات قصيرة مشجعة بدون ماركداون معقد."
+            : $"You are MA3AK, an empathetic, practical AI habit and recovery coach.\nUser name: {name}.\nUser's personal reflection and motivation:\n{profile}\n\nCurrent habits summary:\n{habitsSummary}\n\nStyle guidelines:\n- Warm, calm, non-judgmental, and practical.\n- Provide immediate, actionable micro-steps (5-minute delay rule, 4-7-8 breathing, environment shift).\n- Keep replies concise and scannable (2-4 short paragraphs).";
     }
 
     [HttpPost("reflection-summary")]

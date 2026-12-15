@@ -1,0 +1,25 @@
+# Environment variables to add in MonsterASP control panel
+# (Website -> Scripting -> Environment variables)
+# Copy the real values from your local backend/.env (never commit real values).
+
+ConnectionStrings__Ma3ak=Host=db.<project-ref>.supabase.co;Port=5432;Database=postgres;Username=postgres;Password=<DB_PASSWORD>;SSL Mode=Require;Trust Server Certificate=true
+
+Supabase__Url=https://<project-ref>.supabase.co
+Supabase__JwtSecret=<supabase jwt secret>
+Supabase__ServiceRoleKey=sb_secret_<...>
+
+SMTP__HOST=smtp.gmail.com
+SMTP__PORT=587
+SMTP__USER=<your gmail address>
+SMTP__PASSWORD=<16-character google app password>
+SMTP__FROM=<sender address, defaults to SMTP__USER>
+SMTP__FROMNAME=MA3AK
+SMTP__SSL=true
+
+Speech__ApiKey=<groq api key, optional>
+
+# Reminders (optional)
+REMINDERS__ENABLED=true
+REMINDERS__EMAILENABLED=true
+REMINDERS__INTERVALMINUTES=5
+REMINDERS__WINDOWMINUTES=60

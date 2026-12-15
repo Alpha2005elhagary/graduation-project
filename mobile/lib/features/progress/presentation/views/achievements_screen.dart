@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_view_model.dart';
+import '../../../../core/utils/avatar_image.dart';
 import '../../../../core/utils/leveling.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../app_state/domain/entities/app_state.dart';
@@ -53,7 +56,7 @@ class AchievementsScreen extends StatelessWidget {
                       children: <Widget>[
                         Row(
                           children: <Widget>[
-                            const Ma3akIconBadge(Icons.person_outline_rounded, size: 54),
+                            _ProfileAvatar(avatar: state.userAvatar),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -154,6 +157,27 @@ class AchievementsScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ProfileAvatar extends StatelessWidget {
+  const _ProfileAvatar({required this.avatar});
+
+  final String? avatar;
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? bytes = avatarBytesFromDataUrl(avatar);
+    if (bytes == null) {
+      return const Ma3akIconBadge(Icons.person_outline_rounded, size: 54);
+    }
+    return Container(
+      width: 54,
+      height: 54,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.secondaryContainer),
+      clipBehavior: Clip.antiAlias,
+      child: Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true),
     );
   }
 }

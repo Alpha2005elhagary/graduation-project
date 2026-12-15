@@ -39,3 +39,26 @@ Endpoints served by `server.ts`:
 Register the webhook in the AgentMail console with the URL `<your public URL>/api/agent/email/webhook`
 and copy its signing secret to `AGENTMAIL_WEBHOOK_SECRET`. Without an API key the endpoints
 answer `503`; the rest of the app keeps working.
+
+## Browserless (managed browser for Playwright)
+
+The `browserless` project in `playwright.config.ts` connects over CDP to a
+managed browser at Browserless instead of a local one. It runs the example in
+`e2e/browserless.spec.ts`, which opens `https://example.com/` and checks the
+page title.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `BROWSERLESS_TOKEN` | yes | API token from <https://browserless.io/account/>. Read from the environment by `playwright.config.ts`. |
+
+Set it in `.env.local` (see `.env.example`) or in the shell, then run:
+
+```bash
+cd web
+BROWSERLESS_TOKEN=... npm run test:e2e:browserless
+```
+
+Without the token the example is skipped. `npm run test:e2e` keeps running the
+app suite on a local browser, because that suite opens `127.0.0.1:5080`, which a
+cloud browser cannot reach. For another region, change `browserlessEndpoint` in
+`playwright.config.ts` (EU: `wss://production-lon.browserless.io`).

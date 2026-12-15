@@ -168,6 +168,8 @@ class AppStrings {
     'edit_name': {'ar': 'تعديل الاسم', 'en': 'Edit name'},
     'edit_profile': {'ar': 'تعديل الملف الشخصي', 'en': 'Edit profile'},
     'change_photo': {'ar': 'تغيير الصورة', 'en': 'Change photo'},
+    'remove_photo': {'ar': 'إزالة الصورة', 'en': 'Remove photo'},
+    'photo_failed': {'ar': 'تعذر تحميل الصورة. جرّب صورة تانية.', 'en': 'Could not load the photo. Try another image.'},
     'full_name': {'ar': 'الاسم الكامل', 'en': 'Full name'},
     'daily_focus_goal': {'ar': 'هدف التركيز اليومي (دقيقة)', 'en': 'Daily focus goal (minutes)'},
     'save_changes': {'ar': 'حفظ التغييرات', 'en': 'Save changes'},

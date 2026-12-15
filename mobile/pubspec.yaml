@@ -19,6 +19,8 @@ dependencies:
   audioplayers: ^6.8.1
   google_sign_in: ^7.2.0
   superwallkit_flutter: 2.9.0
+  image_picker: ^1.2.4
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:

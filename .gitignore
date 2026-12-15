@@ -29,3 +29,9 @@ web/blob-report/
 
 # Flutter build output
 mobile/android/build/
+
+# Secrets and local tooling
+client_secret_*.json
+.freebuff/
+*.key
+*.pem

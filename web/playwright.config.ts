@@ -13,6 +13,13 @@ const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5080/app/";
 const browserlessToken = process.env.BROWSERLESS_TOKEN ?? "";
 const browserlessEndpoint = "wss://production-sfo.browserless.io";
 
+// Browserless takes the API token in the query string of the CDP endpoint.
+function browserlessWsEndpoint(token: string): string {
+  const url = new URL(browserlessEndpoint);
+  if (token) url.searchParams.set("token", token);
+  return url.toString();
+}
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
@@ -42,7 +49,7 @@ export default defineConfig({
       testMatch: /browserless\.spec\.ts/,
       use: {
         connectOptions: {
-          wsEndpoint: `${browserlessEndpoint}?token=${browserlessToken}`,
+          wsEndpoint: browserlessWsEndpoint(browserlessToken),
         },
       },
     },

@@ -63,6 +63,11 @@ class AppStateViewModel extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- profile
+  /// Sets the profile photo (a JPEG data URL) or removes it when null.
+  void updateAvatar(String? avatar) {
+    _update(_state.copyWith(userAvatar: avatar, clearAvatar: avatar == null));
+  }
+
   void updateProfile({String? firstName, String? lastName, String? profileText}) {
     _update(_state.copyWith(
       userFirstName: firstName,

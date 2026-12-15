@@ -1,0 +1,14 @@
+{
+  "devDependencies": {
+    "changelint": "0.1.7"
+  },
+  "name": "ma3ak",
+  "private": true,
+  "scripts": {
+    "changelint": "changelint",
+    "lint": "changelint",
+    "typecheck": "npm --prefix web run lint",
+    "test": "npm --prefix web run test",
+    "build": "npm --prefix web run build"
+  }
+}

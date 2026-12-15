@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_view_model.dart';
+import '../../../../core/widgets/app_widgets.dart';
 import '../widgets/auth_scaffold.dart';
 
 /// The first screen: brand mark, welcome text and one call to action.
@@ -91,38 +92,133 @@ class WelcomeScreen extends StatelessWidget {
   }
 }
 
-class _HeroMark extends StatelessWidget {
+/// Looping intro: the two people move toward each other, meet in the middle
+/// and turn into the MA3AK logo, then the cycle starts again.
+class _HeroMark extends StatefulWidget {
   const _HeroMark({required this.colors});
 
   final Ma3akPalette colors;
 
   @override
+  State<_HeroMark> createState() => _HeroMarkState();
+}
+
+class _HeroMarkState extends State<_HeroMark> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 3600))..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final Ma3akPalette colors = widget.colors;
+
+    final Animation<double> meet = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0, 0.5, curve: Curves.easeInOutCubic),
+    );
+    final Animation<double> bubblesFade = Tween<double>(begin: 1, end: 0).animate(
+      CurvedAnimation(parent: _controller, curve: const Interval(0.46, 0.6, curve: Curves.easeOut)),
+    );
+    final Animation<double> logoGrow = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.5, 0.74, curve: Curves.easeOutBack),
+    );
+    final Animation<double> logoFade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.5, 0.66, curve: Curves.easeOut),
+    );
+    final Animation<double> logoOut = Tween<double>(begin: 1, end: 0).animate(
+      CurvedAnimation(parent: _controller, curve: const Interval(0.94, 1, curve: Curves.easeIn)),
+    );
+    final Animation<double> ring = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.55, 0.95, curve: Curves.easeOutCubic),
+    );
+
     return SizedBox(
-      width: 220,
-      height: 200,
-      child: Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          Container(
-            width: 170,
-            height: 170,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.secondaryContainer,
-            ),
-          ),
-          Positioned(
-            top: 6,
-            right: 10,
-            child: _AvatarBubble(color: colors.surfaceLowest, border: colors.secondaryContainer, iconColor: colors.primary),
-          ),
-          Positioned(
-            bottom: 6,
-            left: 10,
-            child: _AvatarBubble(color: colors.surfaceLowest, border: colors.outlineVariant, iconColor: colors.onSurface),
-          ),
-        ],
+      width: 230,
+      height: 210,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (BuildContext context, _) {
+          final Alignment tealAt = Alignment.lerp(const Alignment(0.85, -0.85), const Alignment(0.16, -0.16), meet.value)!;
+          final Alignment navyAt = Alignment.lerp(const Alignment(-0.85, 0.85), const Alignment(-0.16, 0.16), meet.value)!;
+          final double bubbleScale = 1 - 0.3 * meet.value;
+          final double bubbleOpacity = bubblesFade.value;
+          final double logoOpacity = logoFade.value * logoOut.value;
+          final double logoScale = 0.55 + 0.45 * logoGrow.value;
+
+          return Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              Container(
+                width: 170,
+                height: 170,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: colors.secondaryContainer),
+              ),
+              if (logoOpacity > 0.01)
+                Opacity(
+                  opacity: 0.35 * logoOpacity,
+                  child: Transform.scale(
+                    scale: 0.85 + ring.value * 0.55,
+                    child: Container(
+                      width: 150,
+                      height: 150,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: colors.primary, width: 2),
+                      ),
+                    ),
+                  ),
+                ),
+              if (logoOpacity > 0.01)
+                Opacity(
+                  opacity: logoOpacity,
+                  child: Transform.scale(scale: logoScale, child: const AppLogo(size: 132)),
+                ),
+              if (bubbleOpacity > 0.01) ...<Widget>[
+                Align(
+                  alignment: tealAt,
+                  child: Opacity(
+                    opacity: bubbleOpacity,
+                    child: Transform.scale(
+                      scale: bubbleScale,
+                      child: _AvatarBubble(
+                        color: colors.surfaceLowest,
+                        border: colors.secondaryContainer,
+                        iconColor: colors.primary,
+                      ),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: navyAt,
+                  child: Opacity(
+                    opacity: bubbleOpacity,
+                    child: Transform.scale(
+                      scale: bubbleScale,
+                      child: _AvatarBubble(
+                        color: colors.surfaceLowest,
+                        border: colors.outlineVariant,
+                        iconColor: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

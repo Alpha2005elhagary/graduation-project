@@ -61,8 +61,15 @@ class Ma3akAppBar extends StatelessWidget {
           if (showLogo) const Ma3akLogo(),
           if (!showLogo && title != null)
             Expanded(child: Text(title!, style: Theme.of(context).textTheme.titleLarge)),
-          const Spacer(),
-          if (chip != null) _Chip(text: chip!),
+          if (chip != null)
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: _Chip(text: chip!),
+              ),
+            )
+          else
+            const Spacer(),
           if (showBell) ...<Widget>[
             const SizedBox(width: 8),
             IconButton(
@@ -96,7 +103,12 @@ class _Chip extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: c.outlineVariant),
       ),
-      child: Text(text, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onSurface)),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onSurface),
+      ),
     );
   }
 }

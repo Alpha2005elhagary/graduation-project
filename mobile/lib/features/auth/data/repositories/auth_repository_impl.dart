@@ -37,7 +37,7 @@ class AuthRepositoryImpl implements AuthRepository {
       );
       await _local.saveSession(session);
       return session.toEntity();
-    } on GoogleSignInException catch (error) {
+    } on GoogleAuthException catch (error) {
       throw ApiException(error.message);
     }
   }

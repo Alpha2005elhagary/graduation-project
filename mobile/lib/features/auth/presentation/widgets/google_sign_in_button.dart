@@ -3,6 +3,14 @@ import 'package:flutter/material.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 
+/// Turns the Google sign-in messages into the current language.
+String? googleErrorText(AppStrings s, String? error) {
+  if (error == null) return null;
+  if (error == 'Google sign-in was cancelled.') return s.t('google_cancelled');
+  if (error == 'Google sign-in is not set up for this build yet.') return s.t('google_not_setup');
+  return error;
+}
+
 /// The "Continue with Google" button used on the sign-in and sign-up screens.
 class GoogleSignInButton extends StatelessWidget {
   const GoogleSignInButton({super.key, required this.onTap, this.loading = false});

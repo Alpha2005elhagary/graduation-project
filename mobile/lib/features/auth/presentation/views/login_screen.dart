@@ -83,7 +83,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final AppStrings s = AppStrings.of(context);
     final Ma3akPalette c = context.colors;
     final AuthViewModel auth = context.watch<AuthViewModel>();
-    final String? error = _localError ?? auth.error;
+    final String? error = _localError ?? googleErrorText(s, auth.error);
 
     return AuthScaffold(
       child: SingleChildScrollView(

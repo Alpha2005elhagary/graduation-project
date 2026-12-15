@@ -227,6 +227,8 @@ class AppStrings {
     'already_done_habits': {'ar': 'تم اليوم', 'en': 'Done today'},
     'google_unavailable': {'ar': 'تسجيل الدخول بجوجل متاح على الويب فقط حالياً.', 'en': 'Google sign-in is available on the web for now.'},
     'google_signing_in': {'ar': 'جارٍ الدخول عبر Google...', 'en': 'Signing in with Google...'},
+    'google_cancelled': {'ar': 'تم إلغاء الدخول عبر Google.', 'en': 'Google sign-in was cancelled.'},
+    'google_not_setup': {'ar': 'إعداد Google غير مكتمل لهذه النسخة. راجع خطوات الإعداد في README.', 'en': 'Google sign-in is not set up for this build yet.'},
     'splash_loading': {'ar': 'جارٍ التحضير...', 'en': 'Getting ready...'},
     'splash_habits_title': {'ar': 'عادات صحية', 'en': 'Healthy habits'},
     'splash_habits_body': {'ar': 'سجّل عاداتك وشوف تقدمك يوم بيوم.', 'en': 'Track your habits and see your progress day by day.'},

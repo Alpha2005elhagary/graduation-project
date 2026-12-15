@@ -8,6 +8,7 @@ import '../../domain/usecases/register_usecase.dart';
 import '../../domain/usecases/request_password_reset_usecase.dart';
 import '../../domain/usecases/reset_password_usecase.dart';
 import '../../domain/usecases/restore_session_usecase.dart';
+import '../../domain/usecases/sign_in_with_google_usecase.dart';
 
 /// MVVM view model for every auth screen. It exposes intent methods and the
 /// view listens to `busy`, `error` and `currentUser`.
@@ -19,12 +20,14 @@ class AuthViewModel extends ChangeNotifier {
     required RequestPasswordResetUseCase requestPasswordReset,
     required ResetPasswordUseCase resetPassword,
     required RestoreSessionUseCase restoreSession,
+    required SignInWithGoogleUseCase signInWithGoogle,
   })  : _login = login,
         _register = register,
         _logout = logout,
         _requestPasswordReset = requestPasswordReset,
         _resetPassword = resetPassword,
-        _restoreSession = restoreSession;
+        _restoreSession = restoreSession,
+        _googleSignIn = signInWithGoogle;
 
   final LoginUseCase _login;
   final RegisterUseCase _register;
@@ -32,6 +35,7 @@ class AuthViewModel extends ChangeNotifier {
   final RequestPasswordResetUseCase _requestPasswordReset;
   final ResetPasswordUseCase _resetPassword;
   final RestoreSessionUseCase _restoreSession;
+  final SignInWithGoogleUseCase _googleSignIn;
 
   AuthSession? _session;
   bool _busy = false;
@@ -76,6 +80,13 @@ class AuthViewModel extends ChangeNotifier {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
       );
+    });
+  }
+
+  /// Opens Google in the browser and waits for the session to come back.
+  Future<bool> signInWithGoogle() async {
+    return _run(() async {
+      _session = await _googleSignIn();
     });
   }
 

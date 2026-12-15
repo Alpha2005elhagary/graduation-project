@@ -24,6 +24,7 @@ import '../features/progress/presentation/views/achievements_screen.dart';
 import '../features/progress/presentation/views/analytics_screen.dart';
 import '../features/reflections/presentation/views/daily_review_screen.dart';
 import '../features/reflections/presentation/views/mood_checkin_screen.dart';
+import '../features/splash/presentation/views/splash_screen.dart';
 import '../features/tasks/presentation/views/add_task_screen.dart';
 import '../features/tasks/presentation/views/task_details_screen.dart';
 import '../features/tasks/presentation/views/tasks_screen.dart';
@@ -48,18 +49,21 @@ class AppRouter {
 
   late final GoRouter router = GoRouter(
     navigatorKey: _rootKey,
-    initialLocation: '/welcome',
+    initialLocation: '/splash',
     refreshListenable: _auth,
     redirect: (BuildContext context, GoRouterState state) {
       final bool loggedIn = _auth.isAuthenticated;
       final String location = state.matchedLocation;
       final bool isPublic = _publicRoutes.contains(location);
 
+      // The splash screen decides where to go when its animation ends.
+      if (location == '/splash') return null;
       if (!loggedIn && !isPublic) return '/welcome';
       if (loggedIn && isPublic) return '/home';
       return null;
     },
     routes: <RouteBase>[
+      GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
       GoRoute(path: '/welcome', builder: (_, __) => const WelcomeScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/signup', builder: (_, __) => const SignupScreen()),

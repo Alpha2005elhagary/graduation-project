@@ -11,4 +11,13 @@ class AppConfig {
   );
 
   static const String apiPrefix = '/api';
+
+  /// Supabase project that owns the Google provider.
+  static const String supabaseUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: 'https://xsmurdfakyfxaztkohua.supabase.co',
+  );
+
+  /// Where Supabase sends the session back after Google sign-in.
+  static const String googleRedirectUrl = 'com.ma3ak.ma3ak_mobile://login-callback';
 }

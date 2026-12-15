@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +7,7 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
+import '../../domain/entities/auth_session.dart';
 import '../viewmodels/auth_view_model.dart';
 import '../widgets/auth_scaffold.dart';
 
@@ -27,6 +29,31 @@ class _LoginScreenState extends State<LoginScreen> {
     _email.dispose();
     _password.dispose();
     super.dispose();
+  }
+
+  Future<void> _googleSignIn() async {
+    final AppStrings s = AppStrings.of(context);
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('google_unavailable'))),
+      );
+      return;
+    }
+    final AuthViewModel auth = context.read<AuthViewModel>();
+    final bool ok = await auth.signInWithGoogle();
+    if (!mounted || !ok) return;
+
+    final AppStateViewModel state = context.read<AppStateViewModel>();
+    await state.load();
+    final AuthUser? user = auth.user;
+    if (mounted && user != null && state.state.userFirstName.trim().isEmpty) {
+      state.greet(AuthIdentity(
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      ));
+    }
+    if (mounted) context.go('/home');
   }
 
   Future<void> _submit() async {
@@ -76,9 +103,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 20),
                   _GoogleButton(
-                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(s.t('google_unavailable'))),
-                    ),
+                    onTap: _googleSignIn,
+                    loading: auth.busy,
                   ),
                   const SizedBox(height: 18),
                   Row(
@@ -148,16 +174,17 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 class _GoogleButton extends StatelessWidget {
-  const _GoogleButton({required this.onTap});
+  const _GoogleButton({required this.onTap, this.loading = false});
 
   final VoidCallback onTap;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
     final AppStrings s = AppStrings.of(context);
     final Ma3akPalette c = context.colors;
     return OutlinedButton(
-      onPressed: onTap,
+      onPressed: loading ? null : onTap,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(52),
         shape: const StadiumBorder(),
@@ -166,9 +193,19 @@ class _GoogleButton extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.primary)),
+          if (loading)
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2, color: c.primary),
+            )
+          else
+            Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.primary)),
           const SizedBox(width: 10),
-          Text(s.t('google_continue'), style: Theme.of(context).textTheme.labelLarge),
+          Text(
+            s.t(loading ? 'google_signing_in' : 'google_continue'),
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         ],
       ),
     );

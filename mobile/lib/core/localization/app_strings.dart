@@ -226,6 +226,8 @@ class AppStrings {
     'error_habit_exists': {'ar': 'يوجد عادة بنفس الاسم بالفعل.', 'en': 'A habit with this name already exists.'},
     'already_done_habits': {'ar': 'تم اليوم', 'en': 'Done today'},
     'google_unavailable': {'ar': 'تسجيل الدخول بجوجل متاح على الويب فقط حالياً.', 'en': 'Google sign-in is available on the web for now.'},
+    'google_signing_in': {'ar': 'جارٍ الدخول عبر Google...', 'en': 'Signing in with Google...'},
+    'splash_loading': {'ar': 'جارٍ التحضير...', 'en': 'Getting ready...'},
     'voice_unavailable': {'ar': 'الإدخال الصوتي يحتاج إذن الميكروفون.', 'en': 'Voice input needs microphone permission.'},
     'listening': {'ar': 'استماع...', 'en': 'Listening...'},
     'no_notifications': {'ar': 'لا توجد إشعارات بعد.', 'en': 'No notifications yet.'},

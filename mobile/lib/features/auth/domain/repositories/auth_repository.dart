@@ -11,6 +11,9 @@ abstract class AuthRepository {
     String? lastName,
   });
 
+  /// Signs in with a Google account through Supabase OAuth.
+  Future<AuthSession> signInWithGoogle();
+
   /// Returns the development code when the server has no mail configured.
   Future<String?> requestPasswordReset(String email);
 

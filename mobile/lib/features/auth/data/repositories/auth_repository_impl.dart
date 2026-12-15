@@ -3,18 +3,44 @@ import '../../domain/entities/auth_session.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../datasources/auth_local_data_source.dart';
 import '../datasources/auth_remote_data_source.dart';
+import '../datasources/google_sign_in_service.dart';
 import '../models/auth_session_model.dart';
+import '../models/google_account.dart';
 
 /// Default implementation: remote API first, then local storage.
 class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({
     required AuthRemoteDataSource remote,
     required AuthLocalDataSource local,
+    required GoogleSignInService google,
   })  : _remote = remote,
-        _local = local;
+        _local = local,
+        _google = google;
 
   final AuthRemoteDataSource _remote;
   final AuthLocalDataSource _local;
+  final GoogleSignInService _google;
+
+  @override
+  Future<AuthSession> signInWithGoogle() async {
+    try {
+      final GoogleAccount account = await _google.signIn();
+      final AuthSessionModel session = AuthSessionModel(
+        accessToken: account.accessToken,
+        refreshToken: account.refreshToken,
+        user: AuthUserModel(
+          id: account.userId,
+          email: account.email,
+          firstName: account.firstName,
+          lastName: account.lastName,
+        ),
+      );
+      await _local.saveSession(session);
+      return session.toEntity();
+    } on GoogleSignInException catch (error) {
+      throw ApiException(error.message);
+    }
+  }
 
   @override
   Future<AuthSession> login({required String email, required String password}) async {

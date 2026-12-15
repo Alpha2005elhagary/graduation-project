@@ -10,6 +10,7 @@ import '../features/app_state/domain/usecases/save_state_usecase.dart';
 import '../features/app_state/presentation/viewmodels/app_state_view_model.dart';
 import '../features/auth/data/datasources/auth_local_data_source.dart';
 import '../features/auth/data/datasources/auth_remote_data_source.dart';
+import '../features/auth/data/datasources/google_sign_in_service.dart';
 import '../features/auth/data/repositories/auth_repository_impl.dart';
 import '../features/auth/domain/repositories/auth_repository.dart';
 import '../features/auth/domain/usecases/login_usecase.dart';
@@ -18,6 +19,7 @@ import '../features/auth/domain/usecases/register_usecase.dart';
 import '../features/auth/domain/usecases/request_password_reset_usecase.dart';
 import '../features/auth/domain/usecases/reset_password_usecase.dart';
 import '../features/auth/domain/usecases/restore_session_usecase.dart';
+import '../features/auth/domain/usecases/sign_in_with_google_usecase.dart';
 import '../features/auth/presentation/viewmodels/auth_view_model.dart';
 import '../features/coach/data/datasources/coach_remote_data_source.dart';
 import '../features/coach/data/repositories/coach_repository_impl.dart';
@@ -46,7 +48,11 @@ class AppDependencies {
 
     final AuthLocalDataSource authLocal = AuthLocalDataSource(tokens, prefs);
     final AuthRemoteDataSource authRemote = AuthRemoteDataSource(api);
-    final AuthRepository authRepository = AuthRepositoryImpl(remote: authRemote, local: authLocal);
+    final AuthRepository authRepository = AuthRepositoryImpl(
+      remote: authRemote,
+      local: authLocal,
+      google: const GoogleSignInService(),
+    );
 
     api.tokenProvider = tokens.readAccessToken;
     api.onUnauthorized = authRepository.refreshSession;
@@ -75,6 +81,7 @@ class AppDependencies {
         requestPasswordReset: RequestPasswordResetUseCase(authRepository),
         resetPassword: ResetPasswordUseCase(authRepository),
         restoreSession: RestoreSessionUseCase(authRepository),
+        signInWithGoogle: SignInWithGoogleUseCase(authRepository),
       );
 
   AppStateViewModel createAppStateViewModel() {

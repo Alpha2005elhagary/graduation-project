@@ -241,11 +241,16 @@ class _ProgressRing extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
-          CircularProgressIndicator(
-            value: value,
-            strokeWidth: 4.5,
-            backgroundColor: c.secondaryContainer,
-            color: c.primary,
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: value),
+            duration: const Duration(milliseconds: 700),
+            curve: Curves.easeOutCubic,
+            builder: (BuildContext context, double animated, _) => CircularProgressIndicator(
+              value: animated,
+              strokeWidth: 4.5,
+              backgroundColor: c.secondaryContainer,
+              color: c.primary,
+            ),
           ),
           Text(
             '$done/$total',

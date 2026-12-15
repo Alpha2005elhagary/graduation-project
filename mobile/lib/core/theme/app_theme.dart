@@ -56,6 +56,15 @@ class AppTheme {
       fontFamily: 'Cairo',
       textTheme: text,
       extensions: <ThemeExtension<dynamic>>[p],
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: <TargetPlatform, PageTransitionsBuilder>{
+          TargetPlatform.android: Ma3akPageTransitionsBuilder(),
+          TargetPlatform.iOS: Ma3akPageTransitionsBuilder(),
+          TargetPlatform.linux: Ma3akPageTransitionsBuilder(),
+          TargetPlatform.macOS: Ma3akPageTransitionsBuilder(),
+          TargetPlatform.windows: Ma3akPageTransitionsBuilder(),
+        },
+      ),
       splashFactory: InkRipple.splashFactory,
       appBarTheme: AppBarTheme(
         backgroundColor: p.background,
@@ -144,6 +153,34 @@ class AppTheme {
         backgroundColor: p.onSurface,
         contentTextStyle: text.bodyMedium?.copyWith(color: p.surfaceLowest),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
+}
+
+/// Soft page change used by every pushed route: the new page fades in while it
+/// slides up a few pixels.
+class Ma3akPageTransitionsBuilder extends PageTransitionsBuilder {
+  const Ma3akPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final CurvedAnimation curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(curved),
+        child: child,
       ),
     );
   }

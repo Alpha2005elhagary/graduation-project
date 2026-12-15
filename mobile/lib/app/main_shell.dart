@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/localization/app_strings.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/reveal.dart';
 
 /// Bottom navigation frame for the five main destinations.
 class MainShell extends StatelessWidget {
@@ -82,7 +83,7 @@ class TabPage extends StatelessWidget {
               border: Border(bottom: BorderSide(color: c.outlineVariant)),
             ),
           ),
-          Expanded(child: child),
+          Expanded(child: RevealOnMount(child: child)),
         ],
       ),
     );

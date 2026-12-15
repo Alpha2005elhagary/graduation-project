@@ -93,7 +93,7 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                       OutlinedButton(
-                        onPressed: () => context.push('/onboarding'),
+                        onPressed: () => context.push('/onboarding?edit=1'),
                         style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36)),
                         child: Text(s.t('edit')),
                       ),

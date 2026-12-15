@@ -8,6 +8,7 @@ import '../../../../core/theme/theme_view_model.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../app_state/domain/entities/app_state.dart';
 import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
+import '../widgets/onboarding_step_header.dart';
 
 /// A simple, deterministic day plan built from the user's own tasks and habits.
 class SmartPlanScreen extends StatelessWidget {
@@ -26,11 +27,38 @@ class SmartPlanScreen extends StatelessWidget {
     final Habit? afternoonHabit = habits.isEmpty ? null : habits.first;
     final Habit? eveningHabit = habits.length > 1 ? habits[1] : null;
 
+    // Adopting the plan gives a brand new user the two habits it suggests.
+    void adoptPlan() {
+      final AppStateViewModel stateVm = context.read<AppStateViewModel>();
+      if (state.activeHabits.isEmpty) {
+        stateVm.addHabit(
+          nameAr: 'مشي 30 دقيقة',
+          nameEn: 'Walk for 30 minutes',
+          category: 'health',
+          peakPeriod: 'afternoon',
+          reminderTime: '16:30',
+        );
+        stateVm.addHabit(
+          nameAr: 'تأمل مسائي',
+          nameEn: 'Evening reflection',
+          category: 'mind',
+          peakPeriod: 'evening',
+          reminderTime: '21:30',
+        );
+      }
+      context.go('/home');
+    }
+
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: <Widget>[
-            Ma3akPageHeader(title: s.t('smart_plan_title')),
+            OnboardingStepHeader(
+              step: 2,
+              total: 2,
+              onBack: () => context.go('/onboarding'),
+              onSkip: () => context.go('/home'),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
@@ -83,7 +111,7 @@ class SmartPlanScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 18),
                   FilledButton.icon(
-                    onPressed: () => context.go('/home'),
+                    onPressed: adoptPlan,
                     icon: const Icon(Icons.check_rounded),
                     label: Text(s.t('adopt_plan')),
                   ),

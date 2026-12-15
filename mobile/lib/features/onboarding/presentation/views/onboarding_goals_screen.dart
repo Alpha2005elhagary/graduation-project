@@ -6,6 +6,7 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
+import '../widgets/onboarding_step_header.dart';
 
 /// The first onboarding step: pick the main goal, which becomes the "why".
 class OnboardingGoalsScreen extends StatefulWidget {
@@ -43,35 +44,59 @@ class _OnboardingGoalsScreenState extends State<OnboardingGoalsScreen> {
     ),
   ];
 
-  void _finish({bool save = true}) {
-    if (save) {
-      final AppStrings s = AppStrings.of(context);
-      final goal = _goals[_selected];
-      context.read<AppStateViewModel>().updateProfile(
-            profileText: s.isArabic ? goal.profileAr : goal.profileEn,
-          );
+  /// Continue saves the picked goal as the user's "why" and opens the plan.
+  /// When the screen is opened to edit the goal, it just goes back.
+  void _continue() {
+    final AppStrings s = AppStrings.of(context);
+    final goal = _goals[_selected];
+    context.read<AppStateViewModel>().updateProfile(
+          profileText: s.isArabic ? goal.profileAr : goal.profileEn,
+        );
+    if (_isEditing(context)) {
+      context.pop();
+    } else {
+      context.go('/plan');
     }
-    context.go('/home');
   }
+
+  static bool _isEditing(BuildContext context) =>
+      GoRouterState.of(context).uri.queryParameters['edit'] == '1';
 
   @override
   Widget build(BuildContext context) {
     final AppStrings s = AppStrings.of(context);
     final Ma3akPalette c = context.colors;
+    final bool editing = _isEditing(context);
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: Row(
-                children: <Widget>[
-                  Text(s.t('onboarding_step'), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onSurfaceVariant)),
-                  const Spacer(),
-                  TextButton(onPressed: () => _finish(save: false), child: Text(s.t('skip'))),
-                ],
+            if (editing)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+                child: Row(
+                  children: <Widget>[
+                    IconButton(
+                      onPressed: () => context.pop(),
+                      style: IconButton.styleFrom(
+                        backgroundColor: c.surfaceLowest,
+                        side: BorderSide(color: c.outlineVariant),
+                        shape: const CircleBorder(),
+                      ),
+                      icon: const Icon(Icons.arrow_forward_rounded),
+                      tooltip: s.t('back'),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(s.t('edit'), style: Theme.of(context).textTheme.titleMedium),
+                  ],
+                ),
+              )
+            else
+              OnboardingStepHeader(
+                step: 1,
+                total: 2,
+                onSkip: () => context.go('/home'),
               ),
-            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -111,7 +136,10 @@ class _OnboardingGoalsScreenState extends State<OnboardingGoalsScreen> {
                     const SizedBox(height: 10),
                   ],
                   const SizedBox(height: 14),
-                  FilledButton(onPressed: _finish, child: Text(s.t('continue_home'))),
+                  FilledButton(
+                    onPressed: _continue,
+                    child: Text(editing ? s.t('save') : s.t('next')),
+                  ),
                 ],
               ),
             ),

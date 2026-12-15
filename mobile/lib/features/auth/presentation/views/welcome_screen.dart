@@ -18,7 +18,6 @@ class WelcomeScreen extends StatelessWidget {
     final ThemeViewModel theme = context.watch<ThemeViewModel>();
 
     return AuthScaffold(
-      showBack: false,
       background: Stack(
         children: <Widget>[
           PositionedDirectional(

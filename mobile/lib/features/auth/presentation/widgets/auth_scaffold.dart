@@ -13,14 +13,10 @@ class AuthScaffold extends StatelessWidget {
   const AuthScaffold({
     super.key,
     required this.child,
-    this.showBack = true,
-    this.onBack,
     this.background,
   });
 
   final Widget child;
-  final bool showBack;
-  final VoidCallback? onBack;
   final Widget? background;
 
   @override
@@ -55,19 +51,6 @@ class AuthScaffold extends StatelessWidget {
                         },
                       ),
                       const Spacer(),
-                      if (showBack)
-                        Flexible(
-                          child: TextButton.icon(
-                            onPressed: onBack ?? () => Navigator.of(context).maybePop(),
-                            iconAlignment: IconAlignment.end,
-                            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                            label: Text(
-                              s.t('back'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 ),

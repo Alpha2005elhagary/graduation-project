@@ -20,10 +20,18 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final TextEditingController _email = TextEditingController(text: 'demo.ma3ak@example.com');
-  final TextEditingController _password = TextEditingController(text: 'DemoPass123!');
+  final TextEditingController _email = TextEditingController();
+  final TextEditingController _password = TextEditingController();
   bool _obscure = true;
   String? _localError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AuthViewModel>().clearError();
+    });
+  }
 
   @override
   void dispose() {
@@ -64,8 +72,8 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _localError = s.t('error_email'));
       return;
     }
-    if (_password.text.length < 6) {
-      setState(() => _localError = s.t('error_short_password'));
+    if (_password.text.isEmpty) {
+      setState(() => _localError = s.t('error_required'));
       return;
     }
     setState(() => _localError = null);

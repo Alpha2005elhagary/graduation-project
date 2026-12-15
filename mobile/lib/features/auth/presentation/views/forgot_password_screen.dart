@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/password_policy.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../viewmodels/auth_view_model.dart';
 import '../widgets/auth_scaffold.dart';
@@ -23,6 +24,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _done = false;
   String? _localError;
   String? _info;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AuthViewModel>().clearError();
+    });
+  }
 
   @override
   void dispose() {
@@ -55,8 +64,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _reset() async {
     final AppStrings s = AppStrings.of(context);
-    if (_otp.text.trim().isEmpty || _password.text.length < 6) {
-      setState(() => _localError = s.t('error_short_password'));
+    if (_otp.text.trim().isEmpty) {
+      setState(() => _localError = s.t('error_required'));
+      return;
+    }
+    final String? passwordError = validatePassword(s, _password.text);
+    if (passwordError != null) {
+      setState(() => _localError = passwordError);
       return;
     }
     setState(() => _localError = null);

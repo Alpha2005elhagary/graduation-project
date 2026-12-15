@@ -105,8 +105,15 @@ class ApiClient {
 
     String message = 'Request failed (${response.statusCode}).';
     if (decoded is Map<String, dynamic>) {
-      final dynamic error = decoded['error'] ?? decoded['message'] ?? decoded['title'];
-      if (error is String && error.trim().isNotEmpty) message = error;
+      // `message` holds the readable text; `error` is only a code such as
+      // `auth.weak_password`. Use it only when there is no `message`.
+      for (final String key in <String>['message', 'error', 'title']) {
+        final dynamic value = decoded[key];
+        if (value is String && value.trim().isNotEmpty) {
+          message = value;
+          break;
+        }
+      }
     }
     throw ApiException(message, statusCode: response.statusCode);
   }

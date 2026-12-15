@@ -8,6 +8,16 @@ String? googleErrorText(AppStrings s, String? error) {
   if (error == null) return null;
   if (error == 'Google sign-in was cancelled.') return s.t('google_cancelled');
   if (error == 'Google sign-in is not set up for this build yet.') return s.t('google_not_setup');
+  final String lower = error.toLowerCase();
+  if (lower.contains('invalid login credentials') || lower.contains('invalid_credentials')) {
+    return s.t('error_login');
+  }
+  if (lower.contains('email not confirmed')) {
+    return s.t('error_email_not_confirmed');
+  }
+  if (lower.contains('already') && (lower.contains('registered') || lower.contains('exists'))) {
+    return s.t('error_email_taken');
+  }
   return error;
 }
 

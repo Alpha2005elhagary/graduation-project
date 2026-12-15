@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/password_policy.dart';
 import '../../../../core/widgets/app_widgets.dart';
+import '../../../../superwall_setup.dart';
 import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
 import '../../domain/entities/auth_session.dart';
 import '../viewmodels/auth_view_model.dart';
@@ -26,6 +28,14 @@ class _SignupScreenState extends State<SignupScreen> {
   final TextEditingController _password = TextEditingController();
   bool _obscure = true;
   String? _localError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AuthViewModel>().clearError();
+    });
+  }
 
   @override
   void dispose() {
@@ -73,8 +83,9 @@ class _SignupScreenState extends State<SignupScreen> {
       setState(() => _localError = s.t('error_email'));
       return;
     }
-    if (_password.text.length < 6) {
-      setState(() => _localError = s.t('error_short_password'));
+    final String? passwordError = validatePassword(s, _password.text);
+    if (passwordError != null) {
+      setState(() => _localError = passwordError);
       return;
     }
     setState(() => _localError = null);
@@ -87,6 +98,7 @@ class _SignupScreenState extends State<SignupScreen> {
     );
     if (!mounted) return;
     if (ok) {
+      recordSignupCompleted();
       await context.read<AppStateViewModel>().load();
       if (mounted) context.go('/onboarding');
     }
@@ -159,6 +171,7 @@ class _SignupScreenState extends State<SignupScreen> {
               Text(s.t('password'), style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 6),
               TextField(
+                textDirection: TextDirection.ltr,
                 controller: _password,
                 obscureText: _obscure,
                 decoration: InputDecoration(
@@ -168,6 +181,11 @@ class _SignupScreenState extends State<SignupScreen> {
                   ),
                 ),
                 onSubmitted: (_) => _submit(),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.t('password_hint'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
               ),
               const SizedBox(height: 20),
               FilledButton(

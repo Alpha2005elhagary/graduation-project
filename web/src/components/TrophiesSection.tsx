@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Habit, Language, TrophyAccent, TrophyId, TrophyStatus } from "../types";
 import { TRANSLATIONS } from "../i18n";
-import { evaluateTrophies } from "../models/trophies";
+import { evaluateTrophies } from "../utils/trophies";
 
 interface TrophiesSectionProps {
   lang: Language;

@@ -1,21 +1,28 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   BedDouble,
   Bell,
   BellOff,
   BellRing,
+  CheckCircle2,
   Clock,
   Compass,
+  Eye,
+  EyeOff,
   Flame,
   Globe,
   KeyRound,
+  Loader2,
   Moon,
   Palette,
   RotateCcw,
+  ShieldAlert,
   Sparkles,
   Sun,
   SunMoon,
   Volume2,
+  X,
 } from "lucide-react";
 import {
   BedtimeOverride,
@@ -30,9 +37,18 @@ import {
 import { TRANSLATIONS } from "../i18n";
 import {
   DEFAULT_TIME_FOR_PERIOD,
-  createDefaultReminderForHabit,
   inferPeakPeriodFromTime,
-} from "../models/notifications";
+} from "../utils/notifications";
+import {
+  ApiKeysStatus,
+  GeminiServerStatus,
+  fetchServerGeminiStatus,
+  getApiKeysStatus,
+  getStoredApiKeys,
+  saveStoredApiKeys,
+  testGeminiVisionConnection,
+  testGroqCoachConnection,
+} from "../services/aiService";
 
 interface SettingsScreenProps {
   lang: Language;
@@ -75,48 +91,83 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
   const [testMutedFeedback, setTestMutedFeedback] = useState(false);
 
-  // Change password (uses the signed-in session token)
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [passwordBusy, setPasswordBusy] = useState(false);
-  const [passwordMessage, setPasswordMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // AI Services & Live Diagnostics Modal state
+  const [apiModalOpen, setApiModalOpen] = useState(false);
+  const [geminiServerStatus, setGeminiServerStatus] =
+    useState<GeminiServerStatus>("server");
+  const [apiStatus, setApiStatus] = useState<ApiKeysStatus>(() =>
+    getApiKeysStatus("server")
+  );
+  const [groqKeyInput, setGroqKeyInput] = useState(
+    () => getStoredApiKeys().groqApiKey ?? ""
+  );
+  const [showGroqKey, setShowGroqKey] = useState(false);
+  const [testingApis, setTestingApis] = useState(false);
+  const [apiTestResults, setApiTestResults] = useState<{
+    gemini?: { ok: boolean; message: string };
+    groq?: { ok: boolean; message: string };
+  } | null>(null);
 
-  const handleChangePassword = async () => {
-    if (passwordBusy) return;
-    if (!currentPassword || !newPassword) {
-      setPasswordMessage({ ok: false, text: t.settings.passwordBothRequired });
-      return;
-    }
+  const refreshApiStatus = useCallback(async () => {
+    const serverStatus = await fetchServerGeminiStatus();
+    setGeminiServerStatus(serverStatus);
+    setApiStatus(getApiKeysStatus(serverStatus));
+  }, []);
 
-    setPasswordBusy(true);
-    setPasswordMessage(null);
+  useEffect(() => {
+    void refreshApiStatus();
+  }, [refreshApiStatus]);
+
+  const handleSaveApiKeys = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveStoredApiKeys({
+      groqApiKey: groqKeyInput.trim(),
+    });
+    setApiStatus(getApiKeysStatus(geminiServerStatus));
+    setApiTestResults(null);
+  };
+
+  const handleClearLocalApiKeys = () => {
+    setGroqKeyInput("");
+    saveStoredApiKeys({});
+    setApiStatus(getApiKeysStatus(geminiServerStatus));
+    setApiTestResults(null);
+  };
+
+  const handleTestLiveApis = async () => {
+    if (testingApis) return;
+    // Save any pending Groq input before testing
+    saveStoredApiKeys({
+      groqApiKey: groqKeyInput.trim(),
+    });
+    setApiStatus(getApiKeysStatus(geminiServerStatus));
+    setTestingApis(true);
     try {
-      const token =
-        typeof window !== "undefined" ? sessionStorage.getItem("ma3ak_api_token") : null;
-      const response = await fetch("/api/auth/change-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ currentPassword, newPassword, lang }),
+      const [geminiRes, groqRes] = await Promise.all([
+        testGeminiVisionConnection(lang),
+        testGroqCoachConnection(lang),
+      ]);
+      const nextGeminiStatus: GeminiServerStatus = geminiRes.ok
+        ? "server"
+        : "missing";
+      setGeminiServerStatus(nextGeminiStatus);
+      setApiStatus(getApiKeysStatus(nextGeminiStatus));
+      setApiTestResults({
+        gemini: { ok: geminiRes.ok, message: geminiRes.message },
+        groq: { ok: groqRes.ok, message: groqRes.message },
       });
-      const data = await response.json().catch(() => ({}));
-      if (response.ok && data?.ok) {
-        setPasswordMessage({ ok: true, text: t.settings.passwordChanged });
-        setCurrentPassword("");
-        setNewPassword("");
-      } else {
-        setPasswordMessage({
-          ok: false,
-          text: data?.error || t.settings.passwordFailed,
-        });
-      }
-    } catch {
-      setPasswordMessage({ ok: false, text: t.settings.passwordFailed });
     } finally {
-      setPasswordBusy(false);
+      setTestingApis(false);
     }
+  };
+
+  const formatKeyStatusText = (
+    src: ApiKeysStatus["gemini"] | ApiKeysStatus["groq"]
+  ) => {
+    if (src === "server") return t.settings.statusConfiguredServer;
+    if (src === "env") return t.settings.statusConfiguredEnv;
+    if (src === "local") return t.settings.statusConfiguredLocal;
+    return t.settings.statusMissing;
   };
 
   const supportsBrowserNotifications =
@@ -306,6 +357,71 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
           </section>
 
+          {/* API & Keys Status Section */}
+          <section
+            data-testid="settings-api-status-card"
+            className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_4px_20px_rgba(15,23,42,0.03)] p-4 sm:p-7 space-y-4 min-w-0"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2.5">
+                  <KeyRound className="w-5 h-5 text-[#3B82F6] shrink-0" />
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {t.settings.apiSectionTitle}
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.settings.apiSectionDesc}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                data-testid="open-api-keys-modal-btn"
+                onClick={() => {
+                  void refreshApiStatus();
+                  setApiModalOpen(true);
+                }}
+                className="min-h-[44px] sm:min-h-[42px] px-5 py-2 rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/75 dark:bg-blue-950/30 text-[#2563EB] dark:text-blue-300 text-sm font-semibold inline-flex items-center gap-2 hover:bg-blue-100/80 dark:hover:bg-blue-900/40 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+              >
+                <Activity className="w-4 h-4" />
+                <span>{t.settings.openApiModalBtn}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="rounded-xl border border-slate-200/80 dark:border-[#2A374C] bg-[#F8FAFC] dark:bg-[#111A2B]/65 px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
+                  {t.settings.geminiVisionTitle}
+                </span>
+                <span
+                  className={`font-semibold whitespace-nowrap ${
+                    apiStatus.gemini === "missing"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-[#0F766E] dark:text-teal-300"
+                  }`}
+                >
+                  {formatKeyStatusText(apiStatus.gemini)}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/80 dark:border-[#2A374C] bg-[#F8FAFC] dark:bg-[#111A2B]/65 px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
+                  {t.settings.groqCoachTitle}
+                </span>
+                <span
+                  className={`font-semibold whitespace-nowrap ${
+                    apiStatus.groq === "missing"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-[#0F766E] dark:text-teal-300"
+                  }`}
+                >
+                  {formatKeyStatusText(apiStatus.groq)}
+                </span>
+              </div>
+            </div>
+          </section>
+
           {/* Quick Feature Guide Replay */}
           {onReplayGuide && (
             <section className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_4px_20px_rgba(15,23,42,0.03)] p-4 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
@@ -349,72 +465,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <RotateCcw className="w-4 h-4" />
               <span>{t.settings.resetBtn}</span>
             </button>
-          </section>
-
-          {/* Change Password */}
-          <section className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_4px_20px_rgba(15,23,42,0.03)] p-4 sm:p-7 space-y-4 min-w-0">
-            <div className="flex items-center gap-2.5">
-              <KeyRound className="w-5 h-5 text-[#14B8A6] shrink-0" />
-              <div className="space-y-1 min-w-0">
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  {t.settings.securitySection}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t.settings.securityDesc}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                <span>{t.settings.currentPasswordLabel}</span>
-                <input
-                  type="password"
-                  value={currentPassword}
-                  autoComplete="current-password"
-                  data-testid="current-password-input"
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A374C] bg-white dark:bg-[#0F172A] text-sm font-normal text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14B8A6]/40"
-                />
-              </label>
-              <label className="space-y-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                <span>{t.settings.newPasswordLabel}</span>
-                <input
-                  type="password"
-                  value={newPassword}
-                  autoComplete="new-password"
-                  data-testid="new-password-input"
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A374C] bg-white dark:bg-[#0F172A] text-sm font-normal text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14B8A6]/40"
-                />
-              </label>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={handleChangePassword}
-                disabled={passwordBusy}
-                data-testid="change-password-btn"
-                className="min-h-[44px] px-5 py-2 rounded-2xl bg-[#14B8A6] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0F9488] disabled:opacity-60 transition-colors cursor-pointer"
-              >
-                <KeyRound className="w-4 h-4" />
-                <span>{passwordBusy ? t.settings.passwordSaving : t.settings.changePasswordBtn}</span>
-              </button>
-              {passwordMessage && (
-                <p
-                  role="status"
-                  data-testid="change-password-message"
-                  className={`text-xs font-semibold ${
-                    passwordMessage.ok
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
-                  }`}
-                >
-                  {passwordMessage.text}
-                </p>
-              )}
-            </div>
           </section>
         </div>
       )}
@@ -783,9 +833,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               {habits
                 .filter((h) => !h.archived)
                 .map((habit) => {
-                  const reminder =
-                    notificationSettings.reminders.find((r) => r.habitId === habit.id) ??
-                    createDefaultReminderForHabit(habit);
+                  const reminder = notificationSettings.reminders.find(
+                    (r) => r.habitId === habit.id
+                  ) ?? {
+                    habitId: habit.id,
+                    enabled: true,
+                    peakPeriod: habit.type === "quit" ? "evening" : "morning",
+                    time: habit.type === "quit" ? "20:00" : "08:00",
+                    smartAdaptive: true,
+                  };
 
                   const isDisabled = !notificationSettings.globalEnabled;
 
@@ -945,6 +1001,185 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
           )}
         </section>
+      )}
+
+      {/* API Keys & Live Connection Test Modal */}
+      {apiModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="api-keys-modal-title"
+          data-testid="api-keys-modal"
+          onClick={() => setApiModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSaveApiKeys}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[90vh] bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2A374C] shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <div>
+                <h2
+                  id="api-keys-modal-title"
+                  className="text-lg font-bold text-slate-900 dark:text-white"
+                >
+                  {t.settings.apiModalTitle}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {t.settings.apiModalDesc}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApiModalOpen(false)}
+                aria-label={t.habits.cancelBtn}
+                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="ma3ak-scrollbar flex-1 overflow-y-auto px-6 py-5 space-y-5">
+              {/* Server-Managed Gemini Status */}
+              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 px-4 py-3 flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  {t.settings.geminiKeyLabel}
+                </span>
+                <span
+                  className={`text-xs font-semibold whitespace-nowrap ${
+                    apiStatus.gemini === "missing"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-[#0F766E] dark:text-teal-300"
+                  }`}
+                >
+                  {formatKeyStatusText(apiStatus.gemini)}
+                </span>
+              </div>
+
+              {/* Groq Key Input */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="settings-groq-key-input"
+                    className="text-sm font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    {t.settings.groqKeyLabel}
+                  </label>
+                  <span className="text-xs font-semibold text-[#0F766E] dark:text-teal-300">
+                    {formatKeyStatusText(apiStatus.groq)}
+                    {apiStatus.groqPreview ? ` · ${apiStatus.groqPreview}` : ""}
+                  </span>
+                </div>
+                <div className="relative" dir="ltr">
+                  <input
+                    id="settings-groq-key-input"
+                    type={showGroqKey ? "text" : "password"}
+                    dir="ltr"
+                    value={groqKeyInput}
+                    onChange={(e) => setGroqKeyInput(e.target.value)}
+                    placeholder={t.settings.keyPlaceholder}
+                    className="w-full h-11 pl-4 pr-11 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 text-sm text-slate-900 dark:text-white text-left focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGroqKey((p) => !p)}
+                    className="absolute inset-y-0 right-2 flex items-center justify-center w-9 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showGroqKey ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Test Results */}
+              {apiTestResults && (
+                <div className="space-y-2 pt-1">
+                  {apiTestResults.gemini && (
+                    <div
+                      className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
+                        apiTestResults.gemini.ok
+                          ? "bg-teal-50/75 dark:bg-teal-950/30 border-teal-200 dark:border-teal-800/60 text-[#0F766E] dark:text-teal-300"
+                          : "bg-rose-50/75 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300"
+                      }`}
+                    >
+                      {apiTestResults.gemini.ok ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold">{t.settings.geminiVisionTitle}</div>
+                        <div className="break-words">{apiTestResults.gemini.message}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {apiTestResults.groq && (
+                    <div
+                      className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
+                        apiTestResults.groq.ok
+                          ? "bg-teal-50/75 dark:bg-teal-950/30 border-teal-200 dark:border-teal-800/60 text-[#0F766E] dark:text-teal-300"
+                          : "bg-rose-50/75 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300"
+                      }`}
+                    >
+                      {apiTestResults.groq.ok ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold">{t.settings.groqCoachTitle}</div>
+                        <div className="break-words">{apiTestResults.groq.message}</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={testingApis}
+                  onClick={() => void handleTestLiveApis()}
+                  data-testid="test-live-apis-btn"
+                  className="min-h-[42px] px-4 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/80 dark:bg-blue-950/35 text-[#2563EB] dark:text-blue-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/45 disabled:opacity-50 cursor-pointer"
+                >
+                  {testingApis ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Activity className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {testingApis
+                      ? t.settings.testingApisBtn
+                      : t.settings.testApisBtn}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleClearLocalApiKeys}
+                  className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                >
+                  {t.settings.clearKeysBtn}
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                className="min-h-[42px] px-5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-xs sm:text-sm font-semibold cursor-pointer"
+              >
+                {t.settings.saveKeysBtn}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

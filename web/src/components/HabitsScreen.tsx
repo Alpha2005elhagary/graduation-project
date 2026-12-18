@@ -4,16 +4,20 @@ import {
   ArchiveRestore,
   Award,
   CalendarDays,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Flame,
   History,
+  ImagePlus,
+  Loader2,
   Minus,
   Plus,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -29,8 +33,15 @@ import {
   Language,
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { formatTimeDisplay } from "../models/notifications";
-import { getTodayDateKey as getTodayDateKeyTZ } from "../models/timezone";
+import { formatTimeDisplay } from "../utils/notifications";
+import { sanitizeHabitDisplayTitle } from "../utils/arabicTextModel";
+import {
+  cleanHabitDisplayName,
+  findSemanticDuplicateWithJudge,
+  getIncompleteTitleError,
+  isIncompleteHabitTitle,
+  resolveHabitBilingualNamesSync,
+} from "../utils/habitDuplicateModel";
 import { HabitCalendar } from "./HabitCalendar";
 import {
   HabitDetailsModal,
@@ -38,9 +49,22 @@ import {
   computeHabitMilestones,
 } from "./HabitMilestones";
 import { ProofVerificationPanel } from "./ProofVerificationPanel";
+import {
+  clearCachedVerifiedProofForToday,
+  compressImageToBase64,
+  computeImageHash,
+  hasSubmittedProofImageForHabit,
+  isQuitHabitTitle,
+  validateProofImageFile,
+  verifyHabitProof,
+} from "../services/aiService";
 
 function getTodayDateKey(): string {
-  return getTodayDateKeyTZ();
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 function isHabitLoggedToday(habit: Habit, todayKey: string): boolean {
@@ -57,10 +81,6 @@ function isHabitLoggedToday(habit: Habit, todayKey: string): boolean {
 interface HabitsScreenProps {
   lang: Language;
   habits: Habit[];
-  // Start of the account record. Earlier days are left out of the calendar.
-  accountStartDate?: string | null;
-  // The habit logged last, from any screen.
-  lastLoggedHabit?: { id: string; key: number } | null;
   habitProofs: HabitProofRecord[];
   reminders?: HabitReminder[];
   globalRemindersEnabled?: boolean;
@@ -74,14 +94,18 @@ interface HabitsScreenProps {
     outcome: CheckInOutcome,
     mood: number,
     craving: number,
-    note: string
+    note: string,
+    streakIncrement?: number
   ) => void;
+  onAwardVisionStreakBonus?: (habitId: string, bonus?: number) => void;
   onAddHabit: (
     name: string,
     type: HabitType,
     goalDays: number,
-    category: HabitCategory
-  ) => void;
+    category: HabitCategory,
+    opts?: { bypassDuplicateCheck?: boolean }
+  ) => boolean | void;
+  onMergeHabit?: (habitId: string, suggestedDisplayName: string) => void;
   onUpdateHabitMotivation: (habitId: string, why: string) => void;
   onArchiveHabit: (habitId: string) => void;
   onRestoreHabit: (habitId: string) => void;
@@ -95,7 +119,6 @@ interface HabitsScreenProps {
 export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   lang,
   habits,
-  accountStartDate,
   habitProofs,
   reminders = [],
   globalRemindersEnabled = true,
@@ -105,7 +128,9 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   onClearCelebration,
   onClearPreselectedHabit,
   onLogHabit,
+  onAwardVisionStreakBonus,
   onAddHabit,
+  onMergeHabit,
   onUpdateHabitMotivation,
   onArchiveHabit,
   onRestoreHabit,
@@ -121,14 +146,14 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<"all" | HabitCategory>(
     "all"
   );
-  // The calendar starts on "all": every logged habit marks the day, so the day
-  // the user just recorded is always the day the calendar shows.
-  const [selectedCalendarHabitId, setSelectedCalendarHabitId] =
-    useState<string>("all");
+  const [selectedCalendarHabitId, setSelectedCalendarHabitId] = useState<string>(
+    habits.find((h) => !h.archived)?.id ?? habits[0]?.id ?? ""
+  );
   const [detailsHabitId, setDetailsHabitId] = useState<string | null>(null);
+  const [habitPendingDelete, setHabitPendingDelete] = useState<Habit | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(true);
   const [archiveFeedback, setArchiveFeedback] = useState<{
-    type: "archived" | "restored";
+    type: "archived" | "restored" | "deleted";
     habitId: string;
     habitName: string;
   } | null>(null);
@@ -140,24 +165,35 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   const [mood, setMood] = useState(7);
   const [craving, setCraving] = useState(4);
   const [note, setNote] = useState("");
+  const [inlineVerifyingHabitId, setInlineVerifyingHabitId] = useState<string | null>(null);
+  const [inlineProofErrors, setInlineProofErrors] = useState<Record<string, string>>({});
+  const inlineFileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   // Add Habit Modal state
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
-  const [addError, setAddError] = useState<string | null>(null);
-  const newNameRef = useRef("")
-  // Keep ref in sync with state so the debounced AI call always uses the latest value
-  // without re-running the effect on every keystroke (which caused flash).
-  useEffect(() => { newNameRef.current = newName; }, [newName]);
   const [newType, setNewType] = useState<HabitType>("build");
   const [newCategory, setNewCategory] = useState<HabitCategory>("health");
   const [newGoal, setNewGoal] = useState(21);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [isCheckingDuplicate, setIsCheckingDuplicate] = useState(false);
+  const [duplicatePrompt, setDuplicatePrompt] = useState<{
+    kind: "same" | "related" | "conflict";
+    message: string;
+    existingHabitId: string;
+    existingName: string;
+    suggestedDisplayName: string | null;
+    displayMergedName: string | null;
+    resolvedNameAr: string | null;
+    resolvedNameEn: string | null;
+  } | null>(null);
+  const [mergeFeedback, setMergeFeedback] = useState<{
+    habitId: string;
+    nameAr: string;
+    nameEn: string;
+  } | null>(null);
   const [aiGoalLoading, setAiGoalLoading] = useState(false);
   const [goalAppliedNotice, setGoalAppliedNotice] = useState(false);
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
-
-  const deleteTargetHabit =
-    habits.find((h) => h.id === deleteTargetId) ?? null;
 
   const getFallbackRecommendation = useCallback(
     (cat: HabitCategory, type: HabitType) => {
@@ -276,8 +312,56 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
     [getFallbackRecommendation, lang]
   );
 
-  // AI recommendation is now fetched only on manual refresh to prevent flash/flicker
-  // The useEffect that auto-fetched on every keystroke/category change has been removed
+  useEffect(() => {
+    if (!addOpen) return;
+    let active = true;
+    setGoalSuggestion(getFallbackRecommendation(newCategory, newType));
+    setGoalAppliedNotice(false);
+
+    const timer = window.setTimeout(async () => {
+      if (!active) return;
+      setAiGoalLoading(true);
+      try {
+        const res = await fetch("/api/habits/goal-recommendation", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            category: newCategory,
+            type: newType,
+            habitName: newName,
+            lang,
+          }),
+        });
+        if (res.ok && active) {
+          const data = (await res.json()) as {
+            recommendedDays?: number;
+            suggestedTitle?: string;
+            rationale?: string;
+          };
+          if (
+            typeof data.recommendedDays === "number" &&
+            data.suggestedTitle &&
+            data.rationale
+          ) {
+            setGoalSuggestion({
+              recommendedDays: Math.max(7, Math.min(90, data.recommendedDays)),
+              suggestedTitle: data.suggestedTitle,
+              rationale: data.rationale,
+            });
+          }
+        }
+      } catch {
+        // Keep fallback
+      } finally {
+        if (active) setAiGoalLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [addOpen, newCategory, newType, lang, getFallbackRecommendation]);
 
   const activeHabits = habits.filter((h) => !h.archived);
   const archivedHabits = habits.filter((h) => Boolean(h.archived));
@@ -306,7 +390,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
     : activeHabits;
 
   const showArchiveBanner = useCallback(
-    (type: "archived" | "restored", habit: Habit) => {
+    (type: "archived" | "restored" | "deleted", habit: Habit) => {
       if (feedbackTimerRef.current !== null) {
         window.clearTimeout(feedbackTimerRef.current);
       }
@@ -352,6 +436,32 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
     },
     [onRestoreHabit, showArchiveBanner]
   );
+
+  const handleConfirmDeleteHabit = useCallback(() => {
+    if (!habitPendingDelete) return;
+    const target = habitPendingDelete;
+    onDeleteHabit(target.id);
+    if (selectedCalendarHabitId === target.id) {
+      const nextHabit = habits.find((h) => h.id !== target.id && !h.archived) ?? habits.find((h) => h.id !== target.id);
+      setSelectedCalendarHabitId(nextHabit?.id ?? "");
+    }
+    if (detailsHabitId === target.id) {
+      setDetailsHabitId(null);
+    }
+    if (activeHabit?.id === target.id) {
+      setActiveHabit(null);
+    }
+    setHabitPendingDelete(null);
+    showArchiveBanner("deleted", target);
+  }, [
+    habitPendingDelete,
+    onDeleteHabit,
+    selectedCalendarHabitId,
+    habits,
+    detailsHabitId,
+    activeHabit,
+    showArchiveBanner,
+  ]);
 
   const handleJumpToArchived = () => {
     setArchivedOpen(true);
@@ -399,39 +509,266 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
     e.preventDefault();
     if (!activeHabit) return;
     onLogHabit(activeHabit.id, outcome, mood, craving, note.trim());
-    // Do not switch the calendar to one habit: the grid shows every logged
-    // habit, so the day the user just recorded keeps all its marks.
     setActiveHabit(null);
   };
 
-  const handleCreateHabit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedName = newName.trim();
-    if (!trimmedName) return;
-    // Two habits with the same name are hard to tell apart in the calendar,
-    // the reminders and the reports, so ask the user to pick another name.
-    const normalizedName = trimmedName.toLocaleLowerCase();
-    const nameTaken = habits.some(
-      (h) =>
-        h.nameAr.trim().toLocaleLowerCase() === normalizedName ||
-        h.nameEn.trim().toLocaleLowerCase() === normalizedName
-    );
-    if (nameTaken) {
-      setAddError(t.habits.duplicateHabitName);
-      return;
-    }
-    onAddHabit(
-      trimmedName,
-      newType,
-      Math.max(1, Number(newGoal) || 21),
-      newCategory
-    );
-    setNewName("");
+  const resetAddModalState = useCallback(() => {
     setAddError(null);
+    setDuplicatePrompt(null);
+    setIsCheckingDuplicate(false);
+    setNewName("");
     setNewType("build");
     setNewCategory("health");
     setNewGoal(21);
     setAddOpen(false);
+  }, []);
+
+  const commitNewHabit = useCallback(
+    (cleanedTitle: string, bypassDuplicateCheck = false) => {
+      const added = onAddHabit(
+        cleanedTitle,
+        newType,
+        Math.max(1, Number(newGoal) || 21),
+        newCategory,
+        bypassDuplicateCheck ? { bypassDuplicateCheck: true } : undefined
+      );
+      if (added === false) {
+        setAddError(
+          lang === "ar"
+            ? "هذه العادة موجودة بالفعل."
+            : "This habit already exists."
+        );
+        return false;
+      }
+      resetAddModalState();
+      return true;
+    },
+    [onAddHabit, newType, newGoal, newCategory, lang, resetAddModalState]
+  );
+
+  const handleCreateHabit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isCheckingDuplicate) return;
+    const cleaned =
+      cleanHabitDisplayName(newName) ||
+      sanitizeHabitDisplayTitle(newName) ||
+      newName.trim();
+    if (!cleaned) return;
+
+    if (isIncompleteHabitTitle(cleaned, "habit")) {
+      setDuplicatePrompt(null);
+      setAddError(getIncompleteTitleError(lang, "habit"));
+      return;
+    }
+
+    setAddError(null);
+    setIsCheckingDuplicate(true);
+    try {
+      const dupResult = await findSemanticDuplicateWithJudge(
+        { name: cleaned, type: newType },
+        habits,
+        "habit",
+        lang
+      );
+
+      if (dupResult.relation === "same" && dupResult.match) {
+        const matchedHabit = dupResult.match;
+        const existingName =
+          lang === "ar" ? matchedHabit.nameAr : matchedHabit.nameEn;
+        const rawSuggestedName =
+          dupResult.suggestedDisplayName || existingName;
+        const resolvedMerged = resolveHabitBilingualNamesSync(rawSuggestedName, {
+          type: matchedHabit.type,
+          existing: {
+            nameAr: matchedHabit.nameAr,
+            nameEn: matchedHabit.nameEn,
+          },
+        });
+        const displayMergedName =
+          (lang === "ar" ? resolvedMerged.nameAr : resolvedMerged.nameEn) ||
+          rawSuggestedName;
+        setDuplicatePrompt({
+          kind: "same",
+          message:
+            lang === "ar"
+              ? `في عادة بنفس المعنى: «${existingName}». تحب ندمجهم؟`
+              : `There is already a habit with the same meaning: "${existingName}". Merge them?`,
+          existingHabitId: dupResult.keepId || matchedHabit.id,
+          existingName,
+          suggestedDisplayName: rawSuggestedName,
+          displayMergedName,
+          resolvedNameAr: resolvedMerged.nameAr || rawSuggestedName,
+          resolvedNameEn: resolvedMerged.nameEn || rawSuggestedName,
+        });
+        return;
+      }
+
+      if (dupResult.relation === "conflict" && dupResult.match) {
+        const matchedHabit = dupResult.match;
+        const existingName =
+          lang === "ar" ? matchedHabit.nameAr : matchedHabit.nameEn;
+        setDuplicatePrompt({
+          kind: "conflict",
+          message:
+            lang === "ar"
+              ? `في تعارض في الهدف مع «${existingName}» (${
+                  matchedHabit.type === "quit" ? "عادة إقلاع" : "عادة يومية"
+                }). راجع نوع العادة قبل الحفظ.`
+              : `Opposite goal conflict with "${existingName}" (${matchedHabit.type}). Please review the habit type.`,
+          existingHabitId: matchedHabit.id,
+          existingName,
+          suggestedDisplayName: null,
+          displayMergedName: null,
+          resolvedNameAr: null,
+          resolvedNameEn: null,
+        });
+        return;
+      }
+
+      if (
+        dupResult.relation === "related" &&
+        dupResult.match &&
+        duplicatePrompt?.kind !== "related"
+      ) {
+        const matchedHabit = dupResult.match;
+        const existingName =
+          lang === "ar" ? matchedHabit.nameAr : matchedHabit.nameEn;
+        setDuplicatePrompt({
+          kind: "related",
+          message:
+            lang === "ar"
+              ? `في عنصر قريب منها: «${existingName}». تحب نخليهم منفصلين؟`
+              : `There is a similar item: "${existingName}". Keep them separate?`,
+          existingHabitId: matchedHabit.id,
+          existingName,
+          suggestedDisplayName: null,
+          displayMergedName: null,
+          resolvedNameAr: null,
+          resolvedNameEn: null,
+        });
+        return;
+      }
+
+      commitNewHabit(cleaned);
+    } finally {
+      setIsCheckingDuplicate(false);
+    }
+  };
+
+  const handleAutoCompleteFromProof = useCallback(
+    (habit: Habit, reason: string, bonusPoints = 0) => {
+      const todayDate = getTodayDateKey();
+      const existingProof = habitProofs.find((p) => p.habitId === habit.id);
+      const alreadyBonusToday = existingProof?.bonusAwardedDateKey === todayDate;
+      const effectiveBonus = !alreadyBonusToday && bonusPoints > 0 ? bonusPoints : 0;
+
+      if (!isHabitLoggedToday(habit, todayDate)) {
+        onLogHabit(habit.id, "succeeded", 8, 2, reason, 1 + effectiveBonus);
+      } else if (effectiveBonus > 0) {
+        onAwardVisionStreakBonus?.(habit.id, effectiveBonus);
+      }
+
+      if (effectiveBonus > 0) {
+        onUpdateHabitProof(habit.id, { bonusAwardedDateKey: todayDate });
+      }
+    },
+    [habitProofs, onAwardVisionStreakBonus, onLogHabit, onUpdateHabitProof]
+  );
+
+  const handleInlineProofUpload = async (
+    habit: Habit,
+    file: File | undefined
+  ) => {
+    if (!file || inlineVerifyingHabitId !== null) return;
+    setInlineProofErrors((prev) => {
+      const next = { ...prev };
+      delete next[habit.id];
+      return next;
+    });
+
+    const validationError = validateProofImageFile(file, lang);
+    if (validationError) {
+      setInlineProofErrors((prev) => ({
+        ...prev,
+        [habit.id]: validationError,
+      }));
+      return;
+    }
+
+    setInlineVerifyingHabitId(habit.id);
+
+    try {
+      const compressed = await compressImageToBase64(file, lang);
+      const imageHash = computeImageHash(compressed.base64);
+      if (hasSubmittedProofImageForHabit(habit.id, imageHash)) {
+        setInlineProofErrors((prev) => ({
+          ...prev,
+          [habit.id]: t.habits.proof.duplicateImageError,
+        }));
+        return;
+      }
+
+      onUpdateHabitProof(habit.id, {
+        selected: true,
+        imageDataUrl: compressed.dataUrl,
+        imageHash,
+        status: "pending",
+        matchScore: undefined,
+        aiConfidence: undefined,
+        aiFeedback: undefined,
+        verifiedAt: undefined,
+        visionVerifiedBadge: false,
+      });
+
+      const habitTitle = lang === "ar" ? habit.nameAr : habit.nameEn;
+      const effectiveHabitType = isQuitHabitTitle(habit.type, habitTitle)
+        ? "quit"
+        : "build";
+      const result = await verifyHabitProof(
+        compressed.base64,
+        compressed.mimeType,
+        habitTitle,
+        lang,
+        effectiveHabitType,
+        habit.id
+      );
+
+      const matchScore = result.matchScore ?? result.confidence ?? 0;
+      const isTrulyVerified = result.verified === true && matchScore >= 80;
+
+      onUpdateHabitProof(habit.id, {
+        selected: true,
+        imageDataUrl: compressed.dataUrl,
+        imageHash: result.imageHash ?? imageHash,
+        status: isTrulyVerified ? "verified" : "rejected",
+        matchScore,
+        aiConfidence: matchScore,
+        aiFeedback: result.reason,
+        detectedItems: result.modelUsed ? [result.modelUsed] : [],
+        visionVerifiedBadge: isTrulyVerified,
+        verifiedAt: new Date().toLocaleTimeString(
+          lang === "ar" ? "ar-EG" : "en-US",
+          { hour: "2-digit", minute: "2-digit" }
+        ),
+      });
+
+      if (isTrulyVerified) {
+        handleAutoCompleteFromProof(
+          habit,
+          result.reason,
+          result.bonusPoints ?? 1
+        );
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : t.habits.proof.errorGeneric;
+      setInlineProofErrors((prev) => ({
+        ...prev,
+        [habit.id]: msg,
+      }));
+    } finally {
+      setInlineVerifyingHabitId(null);
+    }
   };
 
   return (
@@ -460,11 +797,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
 
           <button
             type="button"
-            data-testid="add-habit-btn"
-            onClick={() => {
-              setAddError(null);
-              setAddOpen(true);
-            }}
+            onClick={() => setAddOpen(true)}
             className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -472,6 +805,37 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           </button>
         </div>
       </header>
+
+      {/* Non-intrusive Merge Feedback Banner */}
+      {mergeFeedback && (() => {
+        const liveMergedHabit = habits.find((h) => h.id === mergeFeedback.habitId);
+        const liveAr = liveMergedHabit?.nameAr || mergeFeedback.nameAr;
+        const liveEn = liveMergedHabit?.nameEn || mergeFeedback.nameEn;
+        return (
+          <div
+            role="status"
+            data-testid="merge-habit-feedback"
+            className="rounded-2xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/75 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+          >
+            <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100 font-medium min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="break-words">
+                {lang === "ar"
+                  ? `تم دمج العادة باسم «${liveAr}» مع الحفاظ على سجل التقدم.`
+                  : `Merged habit as "${liveEn}" while keeping your progress.`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMergeFeedback(null)}
+              aria-label={lang === "ar" ? "إغلاق" : "Close"}
+              className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Non-intrusive Archive / Restore Feedback Banner */}
       {archiveFeedback && (
@@ -482,6 +846,8 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100 font-medium min-w-0">
             {archiveFeedback.type === "archived" ? (
               <Archive className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            ) : archiveFeedback.type === "deleted" ? (
+              <Trash2 className="w-4 h-4 text-rose-500 shrink-0" />
             ) : (
               <ArchiveRestore className="w-4 h-4 text-[#14B8A6] shrink-0" />
             )}
@@ -490,6 +856,8 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
               {" · "}
               {archiveFeedback.type === "archived"
                 ? t.habits.archive.archiveSuccessToast
+                : archiveFeedback.type === "deleted"
+                ? t.habits.deleteSuccessToast
                 : t.habits.archive.restoreSuccessToast}
             </span>
           </div>
@@ -596,6 +964,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           onSelectAllHabitProofs={onSelectAllHabitProofs}
           onClearHabitProofSelection={onClearHabitProofSelection}
           onUpdateHabitProof={onUpdateHabitProof}
+          onAutoCompleteHabit={handleAutoCompleteFromProof}
         />
       ) : (
         <>
@@ -613,7 +982,6 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
               if (categoryFilter !== "all") {
                 setNewCategory(categoryFilter);
               }
-              setAddError(null);
               setAddOpen(true);
             }}
             className="min-h-[40px] px-5 py-2 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
@@ -630,17 +998,38 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           const reminder = reminders.find((r) => r.habitId === habit.id);
           const loggedToday = isHabitLoggedToday(habit, todayKey);
 
+          const proofRecord = habitProofs.find((p) => p.habitId === habit.id);
+          const isInlineAnalyzing = inlineVerifyingHabitId === habit.id;
+          const inlineError = inlineProofErrors[habit.id];
+
           return (
             <article
               key={habit.id}
               data-testid={`habit-card-${habit.id}`}
               data-completed-today={loggedToday ? "true" : "false"}
-              className={`rounded-2xl border shadow-[0_4px_20px_rgba(15,23,42,0.04)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 transition-all min-w-0 ${
+              className={`rounded-2xl border shadow-[0_4px_20px_rgba(15,23,42,0.04)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 transition-all min-w-0 bg-white dark:bg-[#182235] opacity-100 ${
                 loggedToday
-                  ? "bg-teal-50 dark:bg-[#1B2A3B] border-teal-200/85 dark:border-teal-800/55"
-                  : "bg-white dark:bg-[#182235] border-slate-200 dark:border-[#2E3D54] hover:border-slate-300 dark:hover:border-slate-600"
+                  ? "border-teal-300/90 dark:border-teal-700/70 hover:border-teal-400 dark:hover:border-teal-600"
+                  : "border-slate-200 dark:border-[#2E3D54] hover:border-slate-300 dark:hover:border-slate-600"
               }`}
             >
+              {/* Hidden file input for inline per-card habit photo proof */}
+              <input
+                ref={(el) => {
+                  inlineFileInputRefs.current[habit.id] = el;
+                }}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                data-testid={`habit-proof-input-${habit.id}`}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  void handleInlineProofUpload(habit, file);
+                  e.target.value = "";
+                }}
+              />
+
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 min-w-0">
                 <div className="space-y-1.5 sm:space-y-2 min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] font-medium text-slate-500 dark:text-slate-400">
@@ -678,7 +1067,11 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                         aria-hidden="true"
                       />
                     )}
-                    <span className="min-w-0 break-words">{lang === "ar" ? habit.nameAr : habit.nameEn}</span>
+                    <span className="min-w-0 break-words">
+                      {lang === "ar"
+                        ? habit.nameAr || habit.nameEn
+                        : habit.nameEn || habit.nameAr}
+                    </span>
                   </h2>
 
                   <div className="text-xl sm:text-2xl font-extrabold text-[#14B8A6] tabular-nums">
@@ -686,7 +1079,29 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                  <button
+                    type="button"
+                    disabled={
+                      inlineVerifyingHabitId !== null ||
+                      proofRecord?.status === "verified"
+                    }
+                    onClick={() => inlineFileInputRefs.current[habit.id]?.click()}
+                    data-testid={`habit-upload-proof-btn-${habit.id}`}
+                    aria-label={`${t.habits.proof.uploadInlineBtn} · ${
+                      lang === "ar" ? habit.nameAr : habit.nameEn
+                    }`}
+                    title={t.habits.proof.uploadInlineBtn}
+                    className="min-h-[44px] px-3 py-2 rounded-2xl border border-blue-200/90 dark:border-blue-800/70 bg-blue-50/75 dark:bg-blue-950/30 text-[#2563EB] dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {isInlineAnalyzing ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <Camera className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{t.habits.proof.uploadInlineBtn}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => handleOpenHabitCalendar(habit.id)}
@@ -707,7 +1122,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                     onClick={() => openLogModal(habit)}
                     className={`min-h-[44px] flex-1 sm:flex-initial px-4 sm:px-5 py-2 rounded-2xl font-semibold text-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       loggedToday
-                        ? "bg-teal-50/90 dark:bg-teal-950/45 text-[#0F766E] dark:text-teal-300 border border-teal-200/90 dark:border-teal-700/60 hover:bg-teal-100/80 dark:hover:bg-teal-900/45"
+                        ? "bg-teal-50 dark:bg-teal-950 text-[#0F766E] dark:text-teal-300 border border-teal-200 dark:border-teal-700/70 hover:bg-teal-100 dark:hover:bg-teal-900"
                         : "bg-[#1E293B] hover:bg-slate-800 dark:bg-[#0D9488] dark:hover:bg-[#14B8A6] text-white shadow-xs"
                     }`}
                   >
@@ -716,6 +1131,149 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Inline Analyzing Spinner or Verification Result Card */}
+              {isInlineAnalyzing && (
+                <div className="rounded-xl border border-blue-200/80 dark:border-blue-800/60 bg-blue-50/70 dark:bg-blue-950/30 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-[#2563EB] dark:text-blue-300">
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>{t.habits.proof.analyzingShort}</span>
+                </div>
+              )}
+
+              {!isInlineAnalyzing &&
+                proofRecord?.imageDataUrl &&
+                (proofRecord.status === "verified" ||
+                  proofRecord.status === "rejected") && (() => {
+                  const displayScore =
+                    typeof proofRecord.matchScore === "number"
+                      ? proofRecord.matchScore
+                      : proofRecord.aiConfidence;
+                  return (
+                  <div
+                    role={proofRecord.status === "rejected" ? "alert" : "status"}
+                    data-testid={`habit-proof-result-${habit.id}`}
+                    className={`rounded-xl border p-3 flex items-start gap-3 text-xs ${
+                      proofRecord.status === "verified"
+                        ? "bg-teal-50/75 dark:bg-teal-950/30 border-teal-200/90 dark:border-teal-800/60"
+                        : "bg-rose-50 dark:bg-rose-950/45 border-rose-300 dark:border-rose-800"
+                    }`}
+                  >
+                    <img
+                      src={proofRecord.imageDataUrl}
+                      alt={lang === "ar" ? habit.nameAr : habit.nameEn}
+                      className="w-14 h-14 rounded-lg object-cover border border-slate-200/80 dark:border-slate-700 shrink-0"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1.5 font-bold ${
+                              proofRecord.status === "verified"
+                                ? "text-[#0F766E] dark:text-teal-300"
+                                : "text-rose-700 dark:text-rose-300"
+                            }`}
+                          >
+                            {proofRecord.status === "verified" ? (
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            ) : (
+                              <ShieldAlert className="w-4 h-4 shrink-0" />
+                            )}
+                            <span>
+                              {proofRecord.status === "verified"
+                                ? t.habits.proof.verifiedResultTitle
+                                : t.habits.proof.rejectedResultTitle}
+                            </span>
+                          </span>
+
+                          {proofRecord.status === "verified" &&
+                            (proofRecord.visionVerifiedBadge ||
+                              (displayScore ?? 0) >= 80) && (
+                              <span
+                                data-testid={`habit-vision-verified-badge-${habit.id}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/90 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-700 text-[10px] font-bold text-[#0F766E] dark:text-teal-300"
+                              >
+                                <ShieldCheck className="w-3 h-3 shrink-0" />
+                                <span>{t.habits.proof.visionVerifiedBadge}</span>
+                              </span>
+                            )}
+                        </div>
+
+                        {typeof displayScore === "number" && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md font-bold tabular-nums ${
+                              proofRecord.status === "rejected"
+                                ? "bg-rose-100 dark:bg-rose-900/60 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-200"
+                                : "text-slate-600 dark:text-slate-300"
+                            }`}
+                          >
+                            {displayScore}% {t.habits.proof.matchWord}
+                          </span>
+                        )}
+                      </div>
+
+                      {proofRecord.aiFeedback && (
+                        <p className={`leading-relaxed break-words ${
+                          proofRecord.status === "rejected"
+                            ? "text-rose-800 dark:text-rose-200"
+                            : "text-slate-700 dark:text-slate-200"
+                        }`}>
+                          {proofRecord.aiFeedback}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        {proofRecord.status === "verified" ? (
+                          <span className="text-[11px] font-semibold text-[#0F766E] dark:text-teal-400">
+                            {t.habits.proof.autoCompletedNote}
+                            {(proofRecord.visionVerifiedBadge ||
+                              (displayScore ?? 0) >= 80) &&
+                              ` · ${t.habits.proof.streakBonusAwarded}`}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => inlineFileInputRefs.current[habit.id]?.click()}
+                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#182235] border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ImagePlus className="w-3.5 h-3.5" />
+                            <span>{t.habits.proof.uploadAnotherBtn}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearCachedVerifiedProofForToday(habit.id);
+                            onUpdateHabitProof(habit.id, {
+                              imageDataUrl: undefined,
+                              imageHash: undefined,
+                              status: "pending",
+                              matchScore: undefined,
+                              aiConfidence: undefined,
+                              aiFeedback: undefined,
+                              verifiedAt: undefined,
+                              visionVerifiedBadge: false,
+                            });
+                          }}
+                          aria-label={t.habits.proof.deletePhotoBtn}
+                          className="text-[11px] font-medium text-slate-400 hover:text-rose-500 cursor-pointer"
+                        >
+                          {t.habits.proof.deletePhotoBtn}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  );
+                })()}
+
+              {inlineError && (
+                <p
+                  role="alert"
+                  className="text-xs font-medium text-rose-600 dark:text-rose-400 break-words"
+                >
+                  {inlineError}
+                </p>
+              )}
 
               {/* Progress Bar & Milestones Strip */}
               <div className="space-y-3 min-w-0">
@@ -745,11 +1303,11 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                     <span />
                   )}
 
-                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => setDetailsHabitId(habit.id)}
-                      className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold text-[#3B82F6] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold text-[#3B82F6] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Award className="w-3.5 h-3.5" />
                       <span>{t.habits.detailsBtn}</span>
@@ -762,7 +1320,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                         lang === "ar" ? habit.nameAr : habit.nameEn
                       }`}
                       title={t.habits.archive.archiveHabitAction}
-                      className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Archive className="w-3.5 h-3.5" />
                       <span>{t.habits.archive.archiveBtn}</span>
@@ -770,15 +1328,16 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setDeleteTargetId(habit.id)}
+                      data-testid={`delete-habit-btn-${habit.id}`}
+                      onClick={() => setHabitPendingDelete(habit)}
                       aria-label={`${t.habits.deleteHabitAction} · ${
                         lang === "ar" ? habit.nameAr : habit.nameEn
                       }`}
                       title={t.habits.deleteHabitAction}
-                      data-testid={`habit-delete-btn-${habit.id}`}
-                      className="min-h-[44px] sm:min-h-[36px] min-w-[44px] sm:min-w-[36px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{t.habits.deleteBtn}</span>
                     </button>
                   </div>
                 </div>
@@ -858,7 +1417,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                 );
                 const archivedDateFormatted = habit.archivedAt
                   ? new Intl.DateTimeFormat(
-                      lang === "ar" ? "ar" : "en-US",
+                      lang === "ar" ? "ar-EG" : "en-US",
                       { month: "short", day: "numeric", year: "numeric" }
                     ).format(new Date(habit.archivedAt))
                   : null;
@@ -866,7 +1425,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                 return (
                   <article
                     key={habit.id}
-                    className="rounded-2xl bg-[#F8FAFC] dark:bg-[#111A2B]/60 border border-slate-200/80 dark:border-[#2A374C] p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0"
+                    className="rounded-2xl bg-[#F8FAFC] dark:bg-[#111A2B] border border-slate-200/80 dark:border-[#2A374C] p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 min-w-0">
                       <div className="space-y-1 min-w-0">
@@ -968,14 +1527,30 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                         <span>{t.habits.calendar.viewCalendarBtn}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setDetailsHabitId(habit.id)}
-                        className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#3B82F6] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <History className="w-3.5 h-3.5" />
-                        <span>{t.habits.detailsBtn}</span>
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setDetailsHabitId(habit.id)}
+                          className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#3B82F6] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                          <span>{t.habits.detailsBtn}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid={`delete-habit-btn-${habit.id}`}
+                          onClick={() => setHabitPendingDelete(habit)}
+                          aria-label={`${t.habits.deleteHabitAction} · ${
+                            lang === "ar" ? habit.nameAr : habit.nameEn
+                          }`}
+                          title={t.habits.deleteHabitAction}
+                          className="min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{t.habits.deleteBtn}</span>
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );
@@ -991,7 +1566,6 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           lang={lang}
           habits={calendarHabits}
           selectedHabitId={selectedCalendarHabitId}
-          accountStartDate={accountStartDate}
           onSelectHabit={setSelectedCalendarHabitId}
         />
       </div>
@@ -1022,6 +1596,10 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
           const target = habits.find((h) => h.id === habitId);
           if (target) handleRestoreAction(target);
         }}
+        onDeleteHabit={(habitId) => {
+          const target = habits.find((h) => h.id === habitId);
+          if (target) setHabitPendingDelete(target);
+        }}
         onLogNow={openLogModal}
         onClose={() => {
           setDetailsHabitId(null);
@@ -1041,6 +1619,20 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
             onSubmit={handleSaveLog}
             className="ma3ak-scrollbar relative overflow-y-auto max-h-[90vh] w-full max-w-lg bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2A374C] shadow-2xl p-5 sm:p-8 space-y-5 sm:space-y-6"
           >
+            {activeHabit.motivationWhy?.trim() && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute inset-0 z-0 flex flex-col items-center justify-center px-6 sm:px-8 text-center"
+              >
+                <span className="text-[11px] font-bold uppercase tracking-widest text-teal-600/[0.18] dark:text-teal-300/[0.16] mb-1">
+                  {t.habits.motivation.bgLabel}
+                </span>
+                <p className="text-2xl sm:text-3xl font-extrabold leading-relaxed text-slate-900/[0.065] dark:text-white/[0.075] max-w-md">
+                  “{activeHabit.motivationWhy.trim()}”
+                </p>
+              </div>
+            )}
+
             <div className="relative z-10 flex items-start justify-between gap-3">
               <h3
                 id="checkin-modal-title"
@@ -1202,88 +1794,83 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
       {/* Add Habit Modal */}
       {addOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="add-habit-modal-title"
         >
           <form
             onSubmit={handleCreateHabit}
-            className="ma3ak-scrollbar w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-[#0F172A] rounded-3xl border border-slate-200/80 dark:border-slate-700/60 shadow-[0_25px_60px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_60px_-12px_rgba(0,0,0,0.6)] p-7 sm:p-8 space-y-6 [contain:layout] [will-change:transform]"
+            className="w-full max-w-md max-h-[90vh] bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2A374C] shadow-2xl flex flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#14B8A6] to-[#0D9488] text-white flex items-center justify-center shadow-lg shadow-teal-500/20">
-                  <Plus className="w-5 h-5" />
-                </span>
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                  {t.habits.newHabitTitle}
-                </h3>
-              </div>
+            {/* Fixed Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <h3
+                id="add-habit-modal-title"
+                className="text-lg font-bold text-slate-900 dark:text-white"
+              >
+                {t.habits.newHabitTitle}
+              </h3>
               <button
                 type="button"
-                onClick={() => setAddOpen(false)}
+                onClick={resetAddModalState}
                 aria-label={t.habits.cancelBtn}
-                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Sleek Custom-Scrolled Body */}
+            <div className="ma3ak-scrollbar flex-1 overflow-y-auto px-6 py-5 space-y-5">
+
             <div>
-              <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2.5 tracking-tight">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-2">
                 {t.habits.newHabitName}
               </label>
               <input
                 type="text"
                 required
-                data-testid="habit-name-input"
                 value={newName}
                 onChange={(e) => {
                   setNewName(e.target.value);
                   if (addError) setAddError(null);
+                  if (duplicatePrompt) setDuplicatePrompt(null);
                 }}
                 placeholder={t.habits.newHabitNamePlaceholder}
-                aria-invalid={addError ? true : undefined}
-                className={`w-full h-12 px-4 rounded-2xl border bg-slate-50 dark:bg-slate-900/60 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 transition-colors ${
-                  addError
-                    ? "border-rose-400 dark:border-rose-500 focus:ring-rose-500/40 focus:border-rose-500"
-                    : "border-slate-200 dark:border-slate-700 focus:ring-teal-500/40 focus:border-teal-500"
-                }`}
+                className="w-full h-11 px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/30"
               />
-              {addError && (
-                <p
-                  role="alert"
-                  data-testid="habit-name-error"
-                  className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400"
-                >
-                  {addError}
-                </p>
-              )}
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2.5 tracking-tight">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-2">
                 {t.habits.newHabitType}
               </label>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setNewType("build")}
-                  className={`min-h-[44px] rounded-2xl border text-sm font-bold cursor-pointer transition-all duration-200 ${
+                  onClick={() => {
+                    setNewType("build");
+                    if (duplicatePrompt) setDuplicatePrompt(null);
+                  }}
+                  className={`min-h-[42px] rounded-2xl border text-sm font-semibold cursor-pointer ${
                     newType === "build"
-                      ? "bg-gradient-to-r from-[#14B8A6] to-[#0D9488] border-[#14B8A6] text-white shadow-md shadow-teal-500/20 scale-[1.02]"
-                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-teal-300 dark:hover:border-teal-700 hover:bg-teal-50/50 dark:hover:bg-teal-950/20"
+                      ? "bg-[#14B8A6] border-[#14B8A6] text-white"
+                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                   }`}
                 >
                   {t.habits.buildTag}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setNewType("quit")}
-                  className={`min-h-[44px] rounded-2xl border text-sm font-bold cursor-pointer transition-all duration-200 ${
+                  onClick={() => {
+                    setNewType("quit");
+                    if (duplicatePrompt) setDuplicatePrompt(null);
+                  }}
+                  className={`min-h-[42px] rounded-2xl border text-sm font-semibold cursor-pointer ${
                     newType === "quit"
-                      ? "bg-gradient-to-r from-[#1E293B] to-[#334155] dark:from-blue-600 dark:to-blue-700 border-[#1E293B] dark:border-blue-600 text-white shadow-md shadow-slate-500/20 scale-[1.02]"
-                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                      ? "bg-[#1E293B] border-[#1E293B] dark:bg-blue-600 dark:border-blue-600 text-white"
+                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                   }`}
                 >
                   {t.habits.quitTag}
@@ -1292,7 +1879,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2.5 tracking-tight">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-2">
                 {t.habits.categoryLabel}
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -1310,8 +1897,8 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                     onClick={() => setNewCategory(cat)}
                     className={`min-h-[40px] px-3 rounded-2xl border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                       newCategory === cat
-                        ? "bg-gradient-to-r from-[#3B82F6] to-[#2563EB] border-[#3B82F6] text-white shadow-md shadow-blue-500/20 scale-[1.02]"
-                        : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/50 dark:hover:bg-blue-950/20"
+                        ? "bg-[#3B82F6] border-[#3B82F6] text-white"
+                        : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                     }`}
                   >
                     {t.habits.categories[cat]}
@@ -1369,7 +1956,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                         }
                         setGoalAppliedNotice(true);
                       }}
-                      className="min-h-[34px] min-w-[120px] px-3 py-1 rounded-xl bg-[#3B82F6] hover:bg-blue-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[34px] px-3 py-1 rounded-xl bg-[#3B82F6] hover:bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {goalAppliedNotice ? (
                         <>
@@ -1384,170 +1971,277 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                       )}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewName(goalSuggestion.suggestedTitle);
-                        setNewGoal(goalSuggestion.recommendedDays);
-                        setGoalAppliedNotice(true);
-                      }}
-                      className={`min-h-[34px] min-w-[100px] px-3 py-1 rounded-xl border border-blue-200 dark:border-blue-800 text-xs font-semibold text-[#3B82F6] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer ${
-                        newName.trim() !== goalSuggestion.suggestedTitle.trim()
-                          ? "opacity-100"
-                          : "opacity-0 pointer-events-none"
-                      }`}
-                      aria-hidden={
-                        newName.trim() === goalSuggestion.suggestedTitle.trim()
-                      }
-                    >
-                      {t.habits.aiGoalUseTitleBtn}
-                    </button>
+                    {newName.trim() !== goalSuggestion.suggestedTitle.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewName(goalSuggestion.suggestedTitle);
+                          setNewGoal(goalSuggestion.recommendedDays);
+                          setGoalAppliedNotice(true);
+                        }}
+                        className="min-h-[34px] px-3 py-1 rounded-xl border border-blue-200 dark:border-blue-800 text-xs font-semibold text-[#3B82F6] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer"
+                      >
+                        {t.habits.aiGoalUseTitleBtn}
+                      </button>
+                    )}
                   </div>
                 </>
               )}
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-2">
+            {/* Sleek Goal (in days) Slider + Stepper Control */}
+            <div className="space-y-3 rounded-2xl border border-slate-200/80 dark:border-[#2A374C] bg-[#F8FAFC]/80 dark:bg-[#111A2B]/55 p-4">
+              <div className="flex items-center justify-between gap-2">
                 <label
-                  htmlFor="new-habit-goal"
-                  className="block text-sm font-medium text-slate-700 dark:text-slate-200"
+                  htmlFor="new-habit-goal-slider"
+                  className="text-sm font-medium text-slate-700 dark:text-slate-200"
                 >
                   {t.habits.newHabitGoal}
                 </label>
-                <span className="text-xs font-bold text-[#14B8A6] tabular-nums">
-                  {formatStreakDays(newGoal, lang)}
+                <span className="px-2.5 py-1 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 text-xs font-extrabold text-[#0F766E] dark:text-teal-300 tabular-nums">
+                  {formatStreakDays(Math.max(1, Math.min(365, Number(newGoal) || 21)), lang)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewGoal((prev) => Math.max(1, prev - 1));
-                    setGoalAppliedNotice(false);
-                  }}
-                  aria-label="-1"
-                  className="h-11 w-11 shrink-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-700 dark:text-slate-200 hover:border-[#14B8A6] hover:text-[#0F766E] dark:hover:text-teal-300 inline-flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
+              <input
+                id="new-habit-goal-slider"
+                type="range"
+                min={1}
+                max={365}
+                value={Math.max(1, Math.min(365, Number(newGoal) || 21))}
+                onChange={(e) => {
+                  setNewGoal(Number(e.target.value));
+                  setGoalAppliedNotice(false);
+                }}
+                className="w-full ma3ak-range"
+              />
 
-                <input
-                  id="new-habit-goal"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={365}
-                  value={newGoal}
-                  onChange={(e) => {
-                    setNewGoal(Number(e.target.value));
-                    setGoalAppliedNotice(false);
-                  }}
-                  className="ma3ak-no-spin min-w-0 flex-1 h-12 px-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 text-center text-lg font-extrabold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500 transition-all"
-                />
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                  1 {lang === "ar" ? "يوم" : "day"}
+                </span>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewGoal((prev) => Math.min(365, prev + 1));
-                    setGoalAppliedNotice(false);
-                  }}
-                  aria-label="+1"
-                  className="h-11 w-11 shrink-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-700 dark:text-slate-200 hover:border-[#14B8A6] hover:text-[#0F766E] dark:hover:text-teal-300 inline-flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {[7, 14, 21, 30, 60, 90].map((preset) => (
+                <div className="inline-flex items-center gap-1.5">
                   <button
-                    key={preset}
                     type="button"
                     onClick={() => {
-                      setNewGoal(preset);
+                      setNewGoal((prev) => Math.max(1, (Number(prev) || 21) - 1));
                       setGoalAppliedNotice(false);
                     }}
-                    className={`min-h-[32px] px-3 rounded-xl border text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
-                      newGoal === preset
-                        ? "bg-[#14B8A6] border-[#14B8A6] text-white"
-                        : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                    }`}
+                    aria-label="-1"
+                    className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#182235] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] inline-flex items-center justify-center transition-colors cursor-pointer"
                   >
-                    {preset}
+                    <Minus className="w-3.5 h-3.5" />
                   </button>
-                ))}
+                  <input
+                    id="new-habit-goal-input"
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={newGoal}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setNewGoal(Number.isNaN(val) ? 1 : Math.max(1, Math.min(365, val)));
+                      setGoalAppliedNotice(false);
+                    }}
+                    className="ma3ak-no-spinner w-16 h-8 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#182235] text-center text-xs font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewGoal((prev) => Math.min(365, (Number(prev) || 21) + 1));
+                      setGoalAppliedNotice(false);
+                    }}
+                    aria-label="+1"
+                    className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#182235] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] inline-flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                  365 {lang === "ar" ? "يوم" : "days"}
+                </span>
               </div>
             </div>
+            </div>
 
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setAddOpen(false)}
-                className="min-h-[46px] px-6 rounded-2xl text-sm font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                {t.habits.cancelBtn}
-              </button>
-              <button
-                type="submit"
-                data-testid="habit-save-btn"
-                className="min-h-[46px] px-8 rounded-2xl bg-gradient-to-r from-[#14B8A6] to-[#0D9488] hover:from-[#0D9488] hover:to-[#0F766E] text-white text-sm font-bold shadow-lg shadow-teal-500/25 hover:shadow-teal-500/35 transition-all cursor-pointer"
-              >
-                {t.habits.saveBtn}
-              </button>
+            {/* Fixed Modal Footer */}
+            <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-100 dark:border-slate-800 space-y-3 shrink-0">
+              {duplicatePrompt && (
+                <div
+                  role="alert"
+                  data-testid="add-habit-duplicate-prompt"
+                  className={`rounded-xl border px-3.5 py-3 text-xs space-y-2.5 ${
+                    duplicatePrompt.kind === "conflict"
+                      ? "border-rose-200 dark:border-rose-800/70 bg-rose-50/95 dark:bg-rose-950/45 text-rose-700 dark:text-rose-300"
+                      : duplicatePrompt.kind === "same"
+                      ? "border-amber-200 dark:border-amber-800/70 bg-amber-50/95 dark:bg-amber-950/45 text-amber-900 dark:text-amber-200"
+                      : "border-blue-200 dark:border-blue-800/70 bg-blue-50/95 dark:bg-blue-950/45 text-blue-900 dark:text-blue-200"
+                  }`}
+                >
+                  <div className="flex items-start gap-2 font-semibold leading-relaxed">
+                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{duplicatePrompt.message}</span>
+                  </div>
+
+                  {duplicatePrompt.kind === "same" &&
+                    duplicatePrompt.suggestedDisplayName && (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {onMergeHabit && (
+                          <button
+                            type="button"
+                            data-testid="merge-duplicate-habit-btn"
+                            onClick={() => {
+                              onMergeHabit(
+                                duplicatePrompt.existingHabitId,
+                                duplicatePrompt.suggestedDisplayName ||
+                                  duplicatePrompt.existingName
+                              );
+                              setMergeFeedback({
+                                habitId: duplicatePrompt.existingHabitId,
+                                nameAr:
+                                  duplicatePrompt.resolvedNameAr ||
+                                  duplicatePrompt.displayMergedName ||
+                                  duplicatePrompt.existingName,
+                                nameEn:
+                                  duplicatePrompt.resolvedNameEn ||
+                                  duplicatePrompt.displayMergedName ||
+                                  duplicatePrompt.existingName,
+                              });
+                              resetAddModalState();
+                            }}
+                            className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            {lang === "ar" ? "دمج" : "Merge"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="keep-both-habit-btn"
+                          onClick={() => {
+                            const cleanedTitle =
+                              cleanHabitDisplayName(newName) ||
+                              sanitizeHabitDisplayTitle(newName) ||
+                              newName.trim();
+                            if (cleanedTitle) {
+                              commitNewHabit(cleanedTitle, true);
+                            }
+                          }}
+                          className="min-h-[34px] px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-white/80 dark:bg-slate-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          {lang === "ar" ? "إبقاء الاثنين" : "Keep both"}
+                        </button>
+                      </div>
+                    )}
+
+                  {duplicatePrompt.kind === "related" && (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        data-testid="add-separate-related-habit-btn"
+                        onClick={() => {
+                          const cleanedTitle =
+                            cleanHabitDisplayName(newName) ||
+                            sanitizeHabitDisplayTitle(newName) ||
+                            newName.trim();
+                          if (cleanedTitle) {
+                            commitNewHabit(cleanedTitle, true);
+                          }
+                        }}
+                        className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-[#3B82F6] hover:bg-blue-600 text-white text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        {lang === "ar" ? "إبقاء منفصلين" : "Keep separate"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {addError && (
+                <div
+                  role="alert"
+                  data-testid="add-habit-error"
+                  className="rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/95 dark:bg-rose-950/45 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2"
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>{addError}</span>
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={resetAddModalState}
+                  className="min-h-[44px] px-5 rounded-2xl text-sm font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {t.habits.cancelBtn}
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[44px] px-6 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-sm font-semibold cursor-pointer"
+                >
+                  {t.habits.saveBtn}
+                </button>
+              </div>
             </div>
           </form>
         </div>
       )}
 
-      {/* Delete Habit Confirmation Modal */}
-      {deleteTargetHabit && (
+      {/* Safe Delete Habit Confirmation Modal */}
+      {habitPendingDelete && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
+          className="fixed inset-0 z-[60] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4"
+          role="alertdialog"
           aria-modal="true"
-          aria-labelledby="delete-habit-title"
+          aria-labelledby="delete-habit-confirm-title"
+          aria-describedby="delete-habit-confirm-desc"
+          onClick={() => setHabitPendingDelete(null)}
         >
-          <div className="w-full max-w-sm bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2A374C] shadow-2xl p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <span className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+          <div
+            className="w-full max-w-md bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2A374C] shadow-2xl p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 text-rose-500 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
-              </span>
-              <div className="min-w-0 space-y-1.5">
+              </div>
+
+              <div className="space-y-1.5 min-w-0">
                 <h3
-                  id="delete-habit-title"
-                  className="text-base font-bold text-slate-900 dark:text-white"
+                  id="delete-habit-confirm-title"
+                  className="text-lg font-bold text-slate-900 dark:text-white"
                 >
                   {t.habits.deleteConfirmTitle}
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {t.habits.deleteConfirmMessage}
-                </p>
-                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">
+                <p className="text-sm font-bold text-[#0F766E] dark:text-teal-300 break-words">
                   {lang === "ar"
-                    ? deleteTargetHabit.nameAr
-                    : deleteTargetHabit.nameEn}
+                    ? habitPendingDelete.nameAr
+                    : habitPendingDelete.nameEn}
+                </p>
+                <p
+                  id="delete-habit-confirm-desc"
+                  className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed"
+                >
+                  {t.habits.deleteConfirmDesc}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setDeleteTargetId(null)}
-                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                data-testid="delete-habit-cancel-btn"
+                onClick={() => setHabitPendingDelete(null)}
+                className="min-h-[44px] px-5 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 {t.habits.cancelBtn}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onDeleteHabit(deleteTargetHabit.id);
-                  setDeleteTargetId(null);
-                }}
-                data-testid="confirm-delete-habit-btn"
-                className="min-h-[44px] px-5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                data-testid="delete-habit-confirm-btn"
+                onClick={handleConfirmDeleteHabit}
+                className="min-h-[44px] px-5 py-2 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>{t.habits.deleteConfirmBtn}</span>

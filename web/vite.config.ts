@@ -6,8 +6,6 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    // Served by the .NET backend under /app/ in production builds.
-    base: "/app/",
     plugins: [
       react(),
       tailwindcss(),
@@ -34,6 +32,9 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+    },
+    test: {
+      exclude: ["**/node_modules/**", "**/e2e/**", "**/dist/**"],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

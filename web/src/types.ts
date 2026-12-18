@@ -2,6 +2,10 @@ export type Language = "ar" | "en";
 
 export type ThemeMode = "light" | "dark";
 
+export type UserGender = "male" | "female";
+
+export type UserGenderPreference = "auto" | UserGender;
+
 export enum ScreenId {
   WELCOME = "welcome",
   AUTH = "auth",
@@ -42,8 +46,10 @@ export interface Habit {
   unitAr: string;
   unitEn: string;
   motivationWhy?: string;
+  frequency?: "daily" | "weekly";
   archived?: boolean;
   archivedAt?: string;
+  translationPending?: boolean;
   checkIns: HabitCheckIn[];
 }
 
@@ -59,9 +65,60 @@ export interface TaskItem {
   titleEn: string;
   durationMinutes: number;
   scheduledTime?: string;
+  priority?: "low" | "medium" | "high";
   completed: boolean;
   category: "health" | "work" | "mind";
+  translationPending?: boolean;
   subTasks?: SubTaskItem[];
+}
+
+export type CoachPersona =
+  | "funny_best_friend"
+  | "supportive_friend"
+  | "strict_sergeant"
+  | "calm_mentor"
+  | "hype_partner";
+
+export type CoachVoiceId =
+  | "Puck"
+  | "Fenrir"
+  | "Charon"
+  | "Aoede"
+  | "Kore"
+  | "Zephyr";
+
+export interface CoachProfile {
+  name: string;
+  persona: CoachPersona;
+  voiceId: CoachVoiceId;
+  customNote: string;
+  onboardingCompleted: boolean;
+  onboardingStep: number;
+}
+
+export interface PendingHabitProposal {
+  title: string;
+  type: HabitType;
+  category: HabitCategory;
+}
+
+export interface CoachToolAction {
+  id: string;
+  type:
+    | "create_task"
+    | "complete_habit"
+    | "create_habit"
+    | "propose_habit"
+    | "rename_habit"
+    | "delete_habit"
+    | "delete_task"
+    | "update_task_time"
+    | "save_user_preference";
+  labelAr: string;
+  labelEn: string;
+  detailAr?: string;
+  detailEn?: string;
+  status: "success" | "not_found" | "error" | "cancelled";
 }
 
 export interface ChatMessage {
@@ -69,6 +126,26 @@ export interface ChatMessage {
   role: "assistant" | "user";
   content: string;
   timestamp: string;
+  toolActions?: CoachToolAction[];
+  pendingHabitProposal?: PendingHabitProposal;
+  isProactive?: boolean;
+}
+
+export type CoachMemoryCategory =
+  | "trigger"
+  | "routine"
+  | "motivation"
+  | "preference"
+  | "goal";
+
+export type CoachMemoryImportance = "low" | "medium" | "high";
+
+export interface CoachRagMemory {
+  id: string;
+  fact: string;
+  category: CoachMemoryCategory;
+  importance: CoachMemoryImportance;
+  createdAt: string;
 }
 
 export interface AIInsight {
@@ -112,6 +189,7 @@ export interface SmartNotification {
   read: boolean;
   isUrgent?: boolean;
   mutedInBedtime?: boolean;
+  isProactiveFriend?: boolean;
 }
 
 export type BadgeTierId =
@@ -237,10 +315,14 @@ export interface HabitProofRecord {
   selected: boolean;
   status: ProofStatus;
   imageDataUrl?: string;
+  imageHash?: string;
+  matchScore?: number;
   aiConfidence?: number;
   aiFeedback?: string;
   detectedItems?: string[];
   verifiedAt?: string;
+  visionVerifiedBadge?: boolean;
+  bonusAwardedDateKey?: string;
 }
 
 export interface ProofTask {
@@ -311,21 +393,19 @@ export interface ProgressAnalysisReport {
   aiGenerated: boolean;
 }
 
+export interface ProofVerificationResult {
+  verified: boolean;
+  matchScore?: number;
+  confidence: number;
+  reason: string;
+  modelUsed?: string;
+  visionVerified?: boolean;
+  bonusPoints?: number;
+  imageHash?: string;
+}
 
-export type UserGender = "male" | "female";
-export type UserGenderPreference = "auto" | UserGender;
+export interface ApiKeysConfig {
+  groqApiKey?: string;
+}
 
-export type CoachPersona =
-  | "funny_best_friend"
-  | "supportive_friend"
-  | "strict_sergeant"
-  | "calm_mentor"
-  | "hype_partner";
 
-export type CoachVoiceId =
-  | "Puck"
-  | "Fenrir"
-  | "Charon"
-  | "Aoede"
-  | "Kore"
-  | "Zephyr";

@@ -1,9 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AIInsight,
   BedtimeSettings,
   ChatMessage,
   CheckInOutcome,
+  CoachMemoryCategory,
+  CoachMemoryImportance,
+  CoachProfile,
+  CoachToolAction,
+  CoachVoiceId,
   DailyReflection,
   FocusSessionRecord,
   Habit,
@@ -12,13 +17,52 @@ import {
   HabitType,
   Language,
   NotificationSettings,
+  PendingHabitProposal,
   ScreenId,
   SmartNotification,
   SubTaskItem,
   TaskItem,
   ThemeMode,
   TrophyId,
+  UserGenderPreference,
 } from "./types";
+import {
+  CoachTimeOfDay,
+  CoachToolName,
+  ToolExecutionResult,
+  clearCoachRagMemories,
+  clearShortTermSummary,
+  generateProactiveFriendCheckIn,
+  getGroqApiKey,
+  isQuitHabitTitle,
+  readCoachMemoryFacts,
+  safeStorage,
+  saveCoachMemoryFacts,
+  saveCoachProfileVoiceSnapshot,
+  saveCoachRagMemory,
+  setStoredCoachVoiceId,
+  translateHabitTitle,
+} from "./services/aiService";
+import {
+  findBestNamedItemMatch,
+  sanitizeHabitDisplayTitle,
+} from "./utils/arabicTextModel";
+import {
+  SavedDuplicatePair,
+  cleanHabitDisplayName,
+  doesHabitNeedBilingualTranslation,
+  doesTaskNeedBilingualTranslation,
+  findSavedDuplicatePairs,
+  findSemanticDuplicate,
+  findSemanticDuplicateWithJudge,
+  isIncompleteHabitTitle,
+  mergeHabitWithBilingualNames,
+  parseHabitConcept,
+  reconcileInconsistentHabitNames,
+  resolveHabitBilingualNamesSync,
+  resolveHabitBilingualNamesWithRetry,
+} from "./utils/habitDuplicateModel";
+import { applyMessageDelete, applyUserMessageEdit } from "./utils/coachPrompt";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { AuthScreen } from "./components/AuthScreen";
 import { ProfilingScreen } from "./components/ProfilingScreen";
@@ -29,6 +73,7 @@ import { TasksFocusScreen } from "./components/TasksFocusScreen";
 import { AICoachScreen } from "./components/AICoachScreen";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
 import {
   NotificationCenterModal,
   SmartReminderToast,
@@ -39,95 +84,172 @@ import {
   createDefaultReminderForHabit,
   dispatchBrowserNotification,
   ensureHabitReminders,
+  inferPeakPeriodFromTime,
   playGentleChime,
-} from "./models/notifications";
+} from "./utils/notifications";
 import { ConfettiBurst } from "./components/ConfettiBurst";
 import { FirstTimeGuideModal } from "./components/FirstTimeGuideModal";
-import {
-  ThemeSetupDialog,
-  type ThemePreference,
-} from "./components/ThemeSetupDialog";
 import { computeHabitMilestones } from "./components/HabitMilestones";
 import {
+  createInitialReflections,
   scoreReflectionLocally,
   toReflectionDateKey,
-} from "./models/reflectionSentiment";
-import { evaluateTrophies } from "./models/trophies";
-import { INITIAL_BEDTIME_SETTINGS, isBedtimeModeActive } from "./models/bedtime";
-import { formatTime, getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "./models/timezone";
+} from "./utils/reflectionSentiment";
+import { evaluateTrophies } from "./utils/trophies";
+import { INITIAL_BEDTIME_SETTINGS, isBedtimeModeActive } from "./utils/bedtime";
 import {
-  consumeOAuthRedirect,
-  getStoredProfile,
-  getTokenEmail,
-  refreshAccessToken,
-  signOutSupabase,
-} from "./supabaseAuth";
+  ConfirmDialog,
+  ConfirmDialogRequest,
+  ConfirmRequestOptions,
+  ConfirmTaskTimeValues,
+} from "./components/ConfirmDialog";
+import {
+  applyHabitRename,
+  buildCoachConfirmCopy,
+  isSameHabitTitleAfterNormalization,
+  resolveCoachBilingualNames,
+  resolvePopupDisplayName,
+} from "./utils/coachConfirm";
+import {
+  applyTaskRename,
+  clampTaskDurationMinutes,
+  DEFAULT_TASK_DURATION_MINUTES,
+  formatTaskTimeLabelForConfirm,
+  normalizeTaskScheduledTime,
+} from "./utils/taskTime";
+
+const USER_DECLINED_TOOL_MESSAGE =
+  "The user declined. Do not retry and do not insist. Acknowledge in one short sentence.";
 
 const STORAGE_KEY = "ma3ak_app_state_v1";
 const GUIDE_SEEN_KEY = "ma3ak_feature_guide_seen_v1";
-// Timestamp of the last change the server has not confirmed yet. While it is
-// fresh, local data wins on load so a quick refresh never loses work.
-const PENDING_SAVE_KEY = "ma3ak_pending_save_at_v1";
-const PENDING_SAVE_MAX_AGE_MS = 10 * 60 * 1000;
-// Local data belongs to one account. A different account that signs in on this
-// browser must start from its own server data, never from the previous copy.
-const OWNER_KEY = "ma3ak_state_owner_v1";
-// "light", "dark" or "system". No value means the user never chose yet, so the
-// app asks once before it opens.
-const THEME_PREF_KEY = "ma3ak_theme_preference_v1";
 
-function readThemePreference(): ThemePreference | null {
-  try {
-    const raw = localStorage.getItem(THEME_PREF_KEY);
-    return raw === "light" || raw === "dark" || raw === "system" ? raw : null;
-  } catch {
-    return null;
-  }
-}
+const INITIAL_HABITS: Habit[] = [
+  {
+    id: "smoking",
+    nameAr: "التدخين",
+    nameEn: "Smoking",
+    type: "quit",
+    category: "health",
+    streakDays: 5,
+    goalDays: 30,
+    unitAr: "أيام",
+    unitEn: "days",
+    motivationWhy: "لأتنفس بحرية وأستعيد صحتي وطاقتي لعائلتي",
+    checkIns: [
+      {
+        id: "ci-1",
+        outcome: "overcame",
+        mood: 6,
+        craving: 7,
+        note: "رغبة بعد القهوة مساءً وتم تجاوزها",
+        timestamp: "اليوم · 08:30 م",
+      },
+    ],
+  },
+  {
+    id: "exercise",
+    nameAr: "الرياضة",
+    nameEn: "Exercise",
+    type: "build",
+    category: "health",
+    streakDays: 12,
+    goalDays: 21,
+    unitAr: "يوم",
+    unitEn: "days",
+    motivationWhy: "لأشعر بالنشاط وصفاء الذهن كل صباح",
+    checkIns: [
+      {
+        id: "ci-2",
+        outcome: "succeeded",
+        mood: 8,
+        craving: 2,
+        timestamp: "اليوم · 07:15 ص",
+      },
+    ],
+  },
+  {
+    id: "reading",
+    nameAr: "القراءة قبل النوم",
+    nameEn: "Evening Reading",
+    type: "build",
+    category: "mind",
+    streakDays: 7,
+    goalDays: 30,
+    unitAr: "أيام",
+    unitEn: "days",
+    checkIns: [],
+  },
+  {
+    id: "sugar",
+    nameAr: "تجنب السكر المضاف",
+    nameEn: "No Added Sugar",
+    type: "quit",
+    category: "health",
+    streakDays: 4,
+    goalDays: 14,
+    unitAr: "أيام",
+    unitEn: "days",
+    checkIns: [],
+  },
+];
 
-function readDeviceTheme(): ThemeMode {
-  try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  } catch {
-    return "light";
-  }
-}
-
-// A new account starts with no data. Every habit and every check-in comes from
-// the user's own input.
-const INITIAL_HABITS: Habit[] = [];
-
-const INITIAL_TASKS: TaskItem[] = [];
+const INITIAL_TASKS: TaskItem[] = [
+  {
+    id: "t-1",
+    titleAr: "إنهاء عرض التقرير الأسبوعي",
+    titleEn: "Finish weekly progress report",
+    durationMinutes: 25,
+    completed: false,
+    category: "work",
+    subTasks: [
+      {
+        id: "st-1",
+        title: "مراجعة أرقام الالتزام الأسبوعي",
+        completed: true,
+      },
+      {
+        id: "st-2",
+        title: "تنسيق شريحة النتائج الرئيسية",
+        completed: false,
+      },
+    ],
+  },
+  {
+    id: "t-2",
+    titleAr: "مشي سريع 20 دقيقة بعد العمل",
+    titleEn: "20-minute brisk walk after work",
+    durationMinutes: 20,
+    completed: false,
+    category: "health",
+  },
+  {
+    id: "t-3",
+    titleAr: "تجهيز كوب شاي أعشاب بدل القهوة المسائية",
+    titleEn: "Prepare herbal tea instead of evening coffee",
+    durationMinutes: 10,
+    completed: true,
+    category: "mind",
+  },
+  {
+    id: "t-4",
+    titleAr: "مراجعة أهداف الأسبوع القادم",
+    titleEn: "Review next week's habit goals",
+    durationMinutes: 15,
+    completed: false,
+    category: "work",
+  },
+];
 
 const INITIAL_INSIGHT: AIInsight = {
-  riskPercent: 0,
-  headlineAr: "لا يوجد تحليل بعد",
-  headlineEn: "No analysis yet",
+  riskPercent: 78,
+  headlineAr: "خطر الانتكاس مرتفع الليلة (78%)",
+  headlineEn: "High relapse risk tonight (78%)",
   recommendationAr:
-    "سجّل أول يوم لك في العادات ليقوم المدرب الذكي بتحليل نمطك.",
+    "ساعات المساء غالباً ما ترتبط بالرغبة في التدخين بعد ضغط اليوم. خصص 3 دقائق لتمرين التنفس الآن لتخفيف التوتر.",
   recommendationEn:
-    "Log your first habit day so the AI coach can analyse your pattern.",
+    "Evening hours often trigger smoking cravings after a busy day. Take 3 minutes for a calming breathing reset now.",
 };
-
-// Two bubbles with the same id make React and delete-by-id hit both, so every
-// message from storage or the server gets a unique id.
-function withUniqueMessageIds(list: ChatMessage[]): ChatMessage[] {
-  const seen = new Set<string>();
-  return list.map((msg) => {
-    if (msg.id && !seen.has(msg.id)) {
-      seen.add(msg.id);
-      return msg;
-    }
-    const id =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `msg-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
-    seen.add(id);
-    return { ...msg, id };
-  });
-}
 
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
@@ -135,6 +257,12 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     role: "assistant",
     content: "إزاي أقدر أساعدك النهاردة؟",
     timestamp: "09:12 م",
+  },
+  {
+    id: "m-2",
+    role: "user",
+    content: "حاسس إني عايز أدخن",
+    timestamp: "09:13 م",
   },
 ];
 
@@ -164,6 +292,24 @@ function normalizeHabitProofs(
   );
 }
 
+const VALID_COACH_VOICE_IDS: CoachVoiceId[] = [
+  "Puck",
+  "Fenrir",
+  "Charon",
+  "Aoede",
+  "Kore",
+  "Zephyr",
+];
+
+const DEFAULT_COACH_PROFILE: CoachProfile = {
+  name: "أطلس",
+  persona: "funny_best_friend",
+  voiceId: "Puck",
+  customNote: "",
+  onboardingCompleted: false,
+  onboardingStep: 0,
+};
+
 interface PersistedState {
   screen: ScreenId;
   lang: Language;
@@ -171,11 +317,13 @@ interface PersistedState {
   userFirstName: string;
   userLastName: string;
   userName: string;
+  userGender?: UserGenderPreference;
   userEmail: string;
   userAvatar?: string | null;
+  initialGoalNote: string;
   userProfileText: string;
-  // When the account was created: the calendar starts its record from this day.
-  accountCreatedAt?: string | null;
+  coachProfile: CoachProfile;
+  learnedFacts: string[];
   habits: Habit[];
   tasks: TaskItem[];
   habitProofs: HabitProofRecord[];
@@ -193,7 +341,7 @@ interface PersistedState {
 
 function splitFullName(full: string): { first: string; last: string } {
   const cleaned = full.trim();
-  if (!cleaned) return { first: "", last: "" };
+  if (!cleaned) return { first: "عمر", last: "" };
   const idx = cleaned.indexOf(" ");
   if (idx === -1) return { first: cleaned, last: "" };
   return {
@@ -203,31 +351,54 @@ function splitFullName(full: string): { first: string; last: string } {
 }
 
 function createInitialFocusHistory(): FocusSessionRecord[] {
-  return [];
+  const daysAgoKey = (n: number) => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  return [
+    { dateKey: daysAgoKey(6), minutes: 25, sessions: 1 },
+    { dateKey: daysAgoKey(5), minutes: 50, sessions: 2 },
+    { dateKey: daysAgoKey(4), minutes: 25, sessions: 1 },
+    { dateKey: daysAgoKey(3), minutes: 50, sessions: 2 },
+    { dateKey: daysAgoKey(2), minutes: 75, sessions: 3 },
+    { dateKey: daysAgoKey(1), minutes: 75, sessions: 3 },
+    { dateKey: daysAgoKey(0), minutes: 25, sessions: 1 },
+  ];
 }
 
-function readStoredAccountEmail(): string {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return "";
-    const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    return (parsed.userEmail ?? "").trim().toLowerCase();
-  } catch {
-    return "";
-  }
+const PURE_ARABIC_TEXT_RE = /[\u0600-\u06FF]/;
+const PURE_LATIN_TEXT_RE = /[a-zA-Z]/;
+
+function detectUntranslatedTargetLang(text: string): Language | null {
+  const hasAr = PURE_ARABIC_TEXT_RE.test(text);
+  const hasEn = PURE_LATIN_TEXT_RE.test(text);
+  if (hasAr && !hasEn) return "en";
+  if (hasEn && !hasAr) return "ar";
+  return null;
+}
+
+function hydrateBilingualHabit(h: Habit): Habit {
+  const baseHabit: Habit = {
+    ...h,
+    category: h.category ?? (h.id === "reading" ? "mind" : "health"),
+    archived: Boolean(h.archived),
+    archivedAt: h.archived ? h.archivedAt : undefined,
+  };
+  return reconcileInconsistentHabitNames(baseHabit).habit;
 }
 
 function loadInitialState(): PersistedState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      const loadedHabits = (parsed.habits ?? INITIAL_HABITS).map((h) => ({
-        ...h,
-        category: h.category ?? (h.id === "reading" ? "mind" : "health"),
-        archived: Boolean(h.archived),
-        archivedAt: h.archived ? h.archivedAt : undefined,
-      }));
+  const parsed = safeStorage.getJSON<Partial<PersistedState> | null>(
+    STORAGE_KEY,
+    null
+  );
+  if (parsed && typeof parsed === "object") {
+      const loadedHabits = (parsed.habits ?? INITIAL_HABITS).map(hydrateBilingualHabit);
       const loadedTasks = (parsed.tasks ?? INITIAL_TASKS).map((t) => ({
         ...t,
         subTasks: Array.isArray(t.subTasks) ? t.subTasks : [],
@@ -248,7 +419,7 @@ function loadInitialState(): PersistedState {
               INITIAL_NOTIFICATION_SETTINGS.reminders
             ),
           };
-      const legacyName = (parsed.userName ?? "").trim();
+      const legacyName = (parsed.userName ?? "عمر").trim();
       const split = splitFullName(legacyName);
       const userFirstName =
         typeof parsed.userFirstName === "string" && parsed.userFirstName.trim()
@@ -261,7 +432,35 @@ function loadInitialState(): PersistedState {
           ? ""
           : split.last;
       const computedFullName =
-        [userFirstName, userLastName].filter(Boolean).join(" ");
+        [userFirstName, userLastName].filter(Boolean).join(" ") || "عمر";
+
+      let storedProfileOverride: Partial<CoachProfile> | null = null;
+      try {
+        const rawCoach = safeStorage.getString("ma3ak_coach_profile");
+        if (rawCoach) {
+          storedProfileOverride = JSON.parse(rawCoach) as Partial<CoachProfile>;
+        }
+      } catch {
+        storedProfileOverride = null;
+      }
+
+      const rawVoiceId =
+        parsed.coachProfile?.voiceId ?? storedProfileOverride?.voiceId;
+      const normalizedVoiceId: CoachVoiceId =
+        rawVoiceId && VALID_COACH_VOICE_IDS.includes(rawVoiceId)
+          ? rawVoiceId
+          : DEFAULT_COACH_PROFILE.voiceId;
+
+      const loadedCoachProfile: CoachProfile = {
+        ...DEFAULT_COACH_PROFILE,
+        ...(parsed.coachProfile ?? {}),
+        voiceId: normalizedVoiceId,
+      };
+      const loadedLearnedFacts = Array.isArray(parsed.learnedFacts)
+        ? parsed.learnedFacts
+            .filter((f): f is string => typeof f === "string")
+            .slice(-12)
+        : readCoachMemoryFacts();
 
       return {
         screen: parsed.screen ?? ScreenId.WELCOME,
@@ -270,15 +469,18 @@ function loadInitialState(): PersistedState {
         userFirstName,
         userLastName,
         userName: computedFullName,
-        userEmail: parsed.userEmail ?? "",
+        userGender: parsed.userGender ?? "auto",
+        userEmail: parsed.userEmail ?? "omar@ma3ak.app",
         userAvatar: parsed.userAvatar ?? null,
+        initialGoalNote: parsed.initialGoalNote ?? "",
         userProfileText: parsed.userProfileText ?? "",
-        accountCreatedAt: parsed.accountCreatedAt ?? null,
+        coachProfile: loadedCoachProfile,
+        learnedFacts: loadedLearnedFacts,
         habits: loadedHabits,
         tasks: loadedTasks,
         habitProofs: normalizeHabitProofs(loadedHabits, parsed.habitProofs),
         insight: parsed.insight ?? INITIAL_INSIGHT,
-        messages: withUniqueMessageIds(parsed.messages ?? INITIAL_MESSAGES),
+        messages: parsed.messages ?? INITIAL_MESSAGES,
         notificationSettings: loadedNotifSettings,
         bedtimeSettings: {
           ...INITIAL_BEDTIME_SETTINGS,
@@ -287,25 +489,25 @@ function loadInitialState(): PersistedState {
         notifications: parsed.notifications ?? [],
         triggeredKeys: parsed.triggeredKeys ?? [],
         snoozedUntil: parsed.snoozedUntil ?? {},
-        joinedChallengeIds: parsed.joinedChallengeIds ?? [],
-        reflections: parsed.reflections ?? [],
+        joinedChallengeIds: parsed.joinedChallengeIds ?? ["ch-smoke-free"],
+        reflections: parsed.reflections ?? createInitialReflections(),
         focusHistory: parsed.focusHistory ?? createInitialFocusHistory(),
       };
-    }
-  } catch {
-    // Ignore storage parse issues
   }
   return {
     screen: ScreenId.WELCOME,
     lang: "ar",
     theme: "light",
-    userFirstName: "",
+    userFirstName: "عمر",
     userLastName: "",
-    userName: "",
-    userEmail: "",
+    userName: "عمر",
+    userGender: "auto",
+    userEmail: "omar@ma3ak.app",
     userAvatar: null,
+    initialGoalNote: "",
     userProfileText: "",
-    accountCreatedAt: null,
+    coachProfile: DEFAULT_COACH_PROFILE,
+    learnedFacts: [],
     habits: INITIAL_HABITS,
     tasks: INITIAL_TASKS,
     habitProofs: createInitialHabitProofs(INITIAL_HABITS),
@@ -316,49 +518,37 @@ function loadInitialState(): PersistedState {
     notifications: [],
     triggeredKeys: [],
     snoozedUntil: {},
-    joinedChallengeIds: [],
-    reflections: [],
+    joinedChallengeIds: ["ch-smoke-free"],
+    reflections: createInitialReflections(),
     focusHistory: createInitialFocusHistory(),
   };
 }
 
 export default function App() {
-  const timeZone = useTimeZone();
   const [initial] = useState<PersistedState>(() => loadInitialState());
 
-  const [screen, setScreen] = useState<ScreenId>(() => {
-    // Restore screen from URL hash (survives refresh) or localStorage
-    try {
-      const hash = window.location.hash.replace(/^#/, "");
-      const params = new URLSearchParams(hash);
-      const hashScreen = params.get("screen");
-      if (hashScreen && Object.values(ScreenId).includes(hashScreen as ScreenId)) {
-        return hashScreen as ScreenId;
-      }
-    } catch { /* ignore */ }
-    return initial.screen;
-  });
+  const [screen, setScreen] = useState<ScreenId>(initial.screen);
   const [lang, setLang] = useState<Language>(initial.lang);
-  const [themePreference, setThemePreference] = useState<ThemePreference | null>(
-    () => readThemePreference()
-  );
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const saved = readThemePreference();
-    if (saved === "system") return readDeviceTheme();
-    if (saved === "light" || saved === "dark") return saved;
-    return initial.theme;
-  });
-  const [themePromptOpen, setThemePromptOpen] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>(initial.theme);
   const [userFirstName, setUserFirstName] = useState<string>(initial.userFirstName);
   const [userLastName, setUserLastName] = useState<string>(initial.userLastName);
-  const userName = [userFirstName.trim(), userLastName.trim()].filter(Boolean).join(" ");
+  const userName = [userFirstName.trim(), userLastName.trim()].filter(Boolean).join(" ") || "عمر";
+  const [userGender, setUserGender] = useState<UserGenderPreference>(
+    initial.userGender ?? "auto"
+  );
   const [userEmail, setUserEmail] = useState<string>(initial.userEmail);
   const [userAvatar, setUserAvatar] = useState<string | null>(
     initial.userAvatar ?? null
   );
+  const [initialGoalNote, setInitialGoalNote] = useState<string>(
+    initial.initialGoalNote
+  );
   const [userProfileText, setUserProfileText] = useState<string>(initial.userProfileText);
-  const [accountCreatedAt, setAccountCreatedAt] = useState<string | null>(
-    initial.accountCreatedAt ?? null
+  const [coachProfile, setCoachProfile] = useState<CoachProfile>(
+    initial.coachProfile
+  );
+  const [learnedFacts, setLearnedFacts] = useState<string[]>(
+    initial.learnedFacts
   );
   const [habits, setHabits] = useState<Habit[]>(initial.habits);
   const [tasks, setTasks] = useState<TaskItem[]>(initial.tasks);
@@ -390,110 +580,9 @@ export default function App() {
   const [focusHistory, setFocusHistory] = useState<FocusSessionRecord[]>(
     initial.focusHistory
   );
-  const [backendStatus, setBackendStatus] = useState<
-    "off" | "connecting" | "on" | "error"
-  >("off");
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== "undefined" ? navigator.onLine : true
-  );
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
-  }, []);
-  const backendHydratedRef = useRef(false);
-  const backendTokenRef = useRef<string | null>(null);
-  const backendSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestPayloadRef = useRef<PersistedState | null>(null);
-
-  // One save at a time. Sending several PUTs at once makes an older payload
-  // finish after a newer one and wipe the newest change.
-  const saveInFlightRef = useRef(false);
-  const pendingSaveBodyRef = useRef<string | null>(null);
-  const saveRetryTimerRef = useRef<number | null>(null);
-
-  const saveToBackendNow = useCallback(() => {
-    if (!backendTokenRef.current || !backendHydratedRef.current) return;
-    if (pendingSaveBodyRef.current === null) return;
-    if (saveInFlightRef.current) return; // the running save picks up the newest body
-
-    const body = pendingSaveBodyRef.current;
-    pendingSaveBodyRef.current = null;
-    saveInFlightRef.current = true;
-
-    const finish = (ok: boolean) => {
-      saveInFlightRef.current = false;
-      if (!ok) {
-        setBackendStatus("error");
-        // A short connection drop must not lose the change: retry in a few
-        // seconds with the newest state.
-        if (saveRetryTimerRef.current === null) {
-          saveRetryTimerRef.current = window.setTimeout(() => {
-            saveRetryTimerRef.current = null;
-            if (latestPayloadRef.current) {
-              pendingSaveBodyRef.current = JSON.stringify(
-                latestPayloadRef.current
-              );
-            }
-            saveToBackendNow();
-          }, 4000);
-        }
-      }
-      if (pendingSaveBodyRef.current !== null) {
-        saveToBackendNow();
-        return;
-      }
-      // The change is on the server only when nothing newer is waiting.
-      if (ok) {
-        try {
-          localStorage.removeItem(PENDING_SAVE_KEY);
-        } catch {
-          // Ignore storage errors
-        }
-      }
-    };
-
-    const put = (token: string, allowRefresh: boolean) => {
-      fetch("/api/state", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body,
-      })
-        .then(async (res) => {
-          // An old token must not throw the change away: get a new one and retry.
-          if (res.status === 401 && allowRefresh) {
-            const fresh = await refreshAccessToken();
-            if (fresh) {
-              backendTokenRef.current = fresh;
-              put(fresh, false);
-              return;
-            }
-          }
-          finish(res.ok);
-        })
-        .catch(() => finish(false));
-    };
-
-    put(backendTokenRef.current, true);
-  }, []);
   const [activeToast, setActiveToast] = useState<SmartNotification | null>(null);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
   const [preselectedHabitId, setPreselectedHabitId] = useState<string | null>(null);
-  // The habit logged last, so the calendar can follow it on every screen. The
-  // key makes a second log of the same habit move the calendar too.
-  const [lastLoggedHabit, setLastLoggedHabit] = useState<{
-    id: string;
-    key: number;
-  } | null>(null);
   const [celebrationEvent, setCelebrationEvent] = useState<{
     habitId: string;
     percent: number;
@@ -510,6 +599,7 @@ export default function App() {
   );
   const [isRefreshingInsight, setIsRefreshingInsight] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [recoveryNonce, setRecoveryNonce] = useState(0);
   const [themeCrossFade, setThemeCrossFade] = useState<{
     key: number;
     fromTheme: ThemeMode;
@@ -535,22 +625,14 @@ export default function App() {
       screen === ScreenId.AUTH ||
       screen === ScreenId.PROFILING;
     if (isOnboarding) return;
-    try {
-      if (localStorage.getItem(GUIDE_SEEN_KEY) !== "true") {
-        setGuideOpen(true);
-      }
-    } catch {
-      // Ignore storage access errors
+    if (safeStorage.getString(GUIDE_SEEN_KEY, "") !== "true") {
+      setGuideOpen(true);
     }
   }, [screen]);
 
   const handleCompleteGuide = useCallback(() => {
     setGuideOpen(false);
-    try {
-      localStorage.setItem(GUIDE_SEEN_KEY, "true");
-    } catch {
-      // Ignore storage errors
-    }
+    safeStorage.setString(GUIDE_SEEN_KEY, "true");
   }, []);
 
   const handleReplayGuide = useCallback(() => {
@@ -599,276 +681,38 @@ export default function App() {
     }
   }, [lang, theme, bedtimeWarmActive]);
 
-  // Ask once, before the app opens, when the user never picked a mode.
-  useEffect(() => {
-    if (themePreference === null) setThemePromptOpen(true);
-  }, [themePreference]);
-
-  // In "system" mode the app follows the device, and only the device.
-  useEffect(() => {
-    if (themePreference !== "system") return;
-    let media: MediaQueryList;
-    try {
-      media = window.matchMedia("(prefers-color-scheme: dark)");
-    } catch {
-      return;
-    }
-    const apply = () => setTheme(media.matches ? "dark" : "light");
-    apply();
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [themePreference]);
-
-  // Hydrate from the Ma3ak backend when an API token is provided (?token=, the
-  // auth test page, a previous session, or a fresh sign-in). Falls back to local demo data.
-  const hydrateFromBackend = useCallback((token: string | null) => {
-    if (!token) {
-      setBackendStatus("off");
-      return;
-    }
-
-    backendTokenRef.current = token;
-    sessionStorage.setItem("ma3ak_api_token", token);
-    setBackendStatus("connecting");
-
-    // The copy in this browser belongs to the account that saved it. When a
-    // different account signs in here, drop the previous copy instead of
-    // showing its habits and calendar.
-    const accountEmail = getTokenEmail(token);
-    let ownerEmail = "";
-    try {
-      ownerEmail = (localStorage.getItem(OWNER_KEY) ?? "").trim().toLowerCase();
-    } catch {
-      ownerEmail = "";
-    }
-    const previousEmail = ownerEmail || readStoredAccountEmail();
-    const switchedAccount =
-      Boolean(accountEmail) && Boolean(previousEmail) && accountEmail !== previousEmail;
-
-    if (switchedAccount) {
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-        localStorage.removeItem(PENDING_SAVE_KEY);
-      } catch {
-        // Ignore storage errors
-      }
-    }
-
-    if (accountEmail) {
-      try {
-        localStorage.setItem(OWNER_KEY, accountEmail);
-      } catch {
-        // Ignore storage errors
-      }
-    }
-
-    const unsavedLocalChange = (() => {
-      if (switchedAccount) return false;
-      try {
-        const stamp = Number(localStorage.getItem(PENDING_SAVE_KEY) ?? 0);
-        return stamp > 0 && Date.now() - stamp < PENDING_SAVE_MAX_AGE_MS;
-      } catch {
-        return false;
-      }
-    })();
-
-    const loadState = async (
-      tokenValue: string,
-      allowRefresh: boolean
-    ): Promise<PersistedState> => {
-      const res = await fetch("/api/state", {
-        headers: { Authorization: `Bearer ${tokenValue}` },
-      });
-      if (res.status === 401 && allowRefresh) {
-        const fresh = await refreshAccessToken();
-        if (fresh) {
-          backendTokenRef.current = fresh;
-          return loadState(fresh, false);
-        }
-      }
-      if (!res.ok) throw new Error(`http ${res.status}`);
-      return (await res.json()) as PersistedState;
-    };
-
-    loadState(token, true)
-      .then((state) => {
-        const googleProfile = getStoredProfile();
-        const remoteEmail = state.userEmail ?? "";
-        const resumeScreen = state.screen ?? ScreenId.DASHBOARD;
-        // A profile row only exists after the user saved once, so a signed-in
-        // account without a server profile still gets its Google name/photo.
-        // Google already supplies the name and photo, so it skips profiling.
-        const googleNeedsNoProfiling =
-          Boolean(googleProfile?.email) &&
-          (!remoteEmail ||
-            resumeScreen === ScreenId.PROFILING ||
-            resumeScreen === ScreenId.WELCOME);
-        if (googleNeedsNoProfiling) {
-          setScreen(ScreenId.DASHBOARD);
-        } else if (!remoteEmail) {
-          setScreen(ScreenId.PROFILING);
-        }
-        // Otherwise: keep current screen (from localStorage) — don't reset to dashboard on refresh
-        setLang(state.lang ?? "ar");
-        // The mode picked on this browser wins over the saved account value, so
-        // the app never flips to another mode on its own.
-        if (!readThemePreference()) setTheme(state.theme ?? "light");
-        // Prefer local (localStorage) profile values over backend when they are
-        // non-empty, so a refresh never wipes a name change that was saved locally.
-        const keepLocal = !switchedAccount;
-        setUserFirstName((prev) => (keepLocal && prev && prev.trim() ? prev : state.userFirstName || googleProfile?.firstName || ""));
-        setUserLastName((prev) => (keepLocal && prev && prev.trim() ? prev : state.userLastName || googleProfile?.lastName || ""));
-        setUserEmail((prev) => (keepLocal && prev && prev.trim() ? prev : remoteEmail || googleProfile?.email || ""));
-        setUserAvatar((prev) => (keepLocal && prev ? prev : state.userAvatar ?? googleProfile?.avatarUrl ?? null));
-        setUserProfileText((prev) => (keepLocal && prev && prev.trim() ? prev : state.userProfileText || ""));
-        setAccountCreatedAt((prev) => state.accountCreatedAt ?? prev);
-        // Merge backend habits with local (localStorage) habits: prefer the
-        // version with more progress (higher streakDays / more check-ins) so a
-        // refresh never wipes level progress that was saved locally.
-        setHabits((prev) => {
-          const remote = state.habits ?? [];
-          // Another account's copy in this browser is never merged in.
-          if (switchedAccount) return remote;
-          if (prev.length === 0) return remote;
-          return remote.map((rh) => {
-            const local = prev.find((lh) => lh.id === rh.id);
-            if (!local) return rh;
-            const remoteStreak = rh.streakDays ?? 0;
-            const localCheckIns = local.checkIns?.length ?? 0;
-            const remoteCheckIns = rh.checkIns?.length ?? 0;
-            // Backend recalculates streakDays from check-ins (source of truth).
-            // Prefer backend's streakDays; only use local checkIns if backend has fewer.
-            if (remoteCheckIns >= localCheckIns) {
-              return rh;
-            }
-            // Local has more check-ins (save didn't complete) — keep local check-ins
-            // but recalculate streak from them on next save. Use backend streak as baseline.
-            return { ...rh, checkIns: local.checkIns, streakDays: Math.max(remoteStreak, local.streakDays ?? 0) };
-          });
-        });
-        setTasks(state.tasks ?? []);
-        setHabitProofs(state.habitProofs ?? []);
-        setInsight(state.insight ?? INITIAL_INSIGHT);
-        setMessages(withUniqueMessageIds(state.messages ?? []));
-        setNotificationSettings(state.notificationSettings ?? INITIAL_NOTIFICATION_SETTINGS);
-        setBedtimeSettings(state.bedtimeSettings ?? INITIAL_BEDTIME_SETTINGS);
-        setNotifications(state.notifications ?? []);
-        setTriggeredKeys(state.triggeredKeys ?? []);
-        setSnoozedUntil(state.snoozedUntil ?? {});
-        setJoinedChallengeIds(state.joinedChallengeIds ?? []);
-        setReflections(state.reflections ?? []);
-        setFocusHistory(state.focusHistory ?? []);
-        backendHydratedRef.current = true;
-        setBackendStatus("on");
-
-        // A refresh right after a change can beat a slow save. In that case keep
-        // the local copy and push it again instead of overwriting it.
-        if (unsavedLocalChange) {
-          try {
-            const storedRaw = localStorage.getItem(STORAGE_KEY);
-            const stored = storedRaw ? (JSON.parse(storedRaw) as Partial<PersistedState>) : null;
-            if (stored) {
-              setHabits((prev) => stored.habits ?? prev);
-              setTasks(stored.tasks ?? []);
-              setHabitProofs(stored.habitProofs ?? []);
-              setInsight(stored.insight ?? INITIAL_INSIGHT);
-              setMessages(withUniqueMessageIds(stored.messages ?? []));
-              setNotificationSettings(
-                stored.notificationSettings ?? INITIAL_NOTIFICATION_SETTINGS
-              );
-              setBedtimeSettings(stored.bedtimeSettings ?? INITIAL_BEDTIME_SETTINGS);
-              setNotifications(stored.notifications ?? []);
-              setTriggeredKeys(stored.triggeredKeys ?? []);
-              setSnoozedUntil(stored.snoozedUntil ?? {});
-              setJoinedChallengeIds(stored.joinedChallengeIds ?? []);
-              setReflections(stored.reflections ?? []);
-              setFocusHistory(stored.focusHistory ?? []);
-              pendingSaveBodyRef.current = storedRaw;
-              window.setTimeout(() => saveToBackendNow(), 0);
-            }
-          } catch {
-            // A broken local copy is not worth failing hydration for.
-          }
-        }
-      })
-      .catch(() => setBackendStatus("error"));
-  }, [saveToBackendNow]);
-
-  useEffect(() => {
-    // A Google redirect back from Supabase carries the session in the URL hash.
-    const oauthSession = consumeOAuthRedirect();
-    // Google already gave us the name and photo, so a fresh sign-in goes
-    // straight to the app instead of an onboarding/profile form.
-    if (oauthSession) {
-      setScreen(ScreenId.DASHBOARD);
-    }
-    const fromQuery = new URLSearchParams(window.location.search).get("token");
-    // Only the signed-in session of this tab counts. A token left in the browser
-    // by another visitor must never sign a user in.
-    hydrateFromBackend(
-      oauthSession?.token ||
-        fromQuery ||
-        sessionStorage.getItem("ma3ak_api_token")
-    );
-  }, [hydrateFromBackend]);
-
-  // Keep URL hash in sync with current screen (survives refresh)
-  useEffect(() => {
-    try {
-      const hash = `#screen=${screen}`;
-      if (window.location.hash !== hash) {
-        window.history.replaceState(null, "", hash);
-      }
-    } catch { /* ignore */ }
-  }, [screen]);
-
   // Persist app state
   useEffect(() => {
-    let payload: PersistedState | null = null;
-    try {
-      payload = {
-        screen,
-        lang,
-        theme,
-        userFirstName,
-        userLastName,
-        userName,
-        userEmail,
-        userAvatar,
-        userProfileText,
-        accountCreatedAt,
-        habits,
-        tasks,
-        habitProofs,
-        insight,
-        messages,
-        notificationSettings,
-        bedtimeSettings,
-        notifications,
-        triggeredKeys: triggeredKeys.slice(-50),
-        snoozedUntil,
-        joinedChallengeIds,
-        reflections,
-        focusHistory,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-      latestPayloadRef.current = payload;
-    } catch {
-      // Ignore quota errors
-    }
-
-    // When connected to the backend, push changes (debounced) so the server is
-    // the source of truth. skips the initial render until hydration completes.
-    if (payload && backendTokenRef.current && backendHydratedRef.current) {
-      pendingSaveBodyRef.current = JSON.stringify(payload);
-      try {
-        localStorage.setItem(PENDING_SAVE_KEY, String(Date.now()));
-      } catch {
-        // Ignore storage errors
-      }
-      if (backendSaveTimerRef.current) clearTimeout(backendSaveTimerRef.current);
-      backendSaveTimerRef.current = setTimeout(() => saveToBackendNow(), 250);
-    }
+    const payload: PersistedState = {
+      screen,
+      lang,
+      theme,
+      userFirstName,
+      userLastName,
+      userName,
+      userGender,
+      userEmail,
+      userAvatar,
+      initialGoalNote,
+      userProfileText,
+      coachProfile,
+      learnedFacts,
+      habits,
+      tasks,
+      habitProofs,
+      insight,
+      messages,
+      notificationSettings,
+      bedtimeSettings,
+      notifications,
+      triggeredKeys: triggeredKeys.slice(-50),
+      snoozedUntil,
+      joinedChallengeIds,
+      reflections,
+      focusHistory,
+    };
+    safeStorage.setJSON(STORAGE_KEY, payload);
+    saveCoachProfileVoiceSnapshot(coachProfile);
   }, [
     screen,
     lang,
@@ -876,10 +720,13 @@ export default function App() {
     userFirstName,
     userLastName,
     userName,
+    userGender,
     userEmail,
     userAvatar,
+    initialGoalNote,
     userProfileText,
-    accountCreatedAt,
+    coachProfile,
+    learnedFacts,
     habits,
     tasks,
     habitProofs,
@@ -894,33 +741,6 @@ export default function App() {
     reflections,
     focusHistory,
   ]);
-
-  // Flush a pending save when the tab is hidden or closed, so a quick refresh
-  // right after a change still reaches the server.
-  useEffect(() => {
-    const flush = () => {
-      const body = pendingSaveBodyRef.current;
-      const token = backendTokenRef.current;
-      if (!body || !token || saveInFlightRef.current) return;
-      pendingSaveBodyRef.current = null;
-      try {
-        fetch("/api/state", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body,
-          keepalive: true,
-        }).catch(() => {});
-      } catch {
-        // Ignore: the page is going away.
-      }
-    };
-    window.addEventListener("pagehide", flush);
-    document.addEventListener("visibilitychange", flush);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      document.removeEventListener("visibilitychange", flush);
-    };
-  }, []);
 
   const fireReminderForHabit = useCallback(
     (habitId: string): boolean => {
@@ -954,7 +774,50 @@ export default function App() {
     [habits, notificationSettings, insight, lang, bedtimeMutingActive]
   );
 
-  // Peak-time & snooze reminder scheduler (checks every 10s when signed in)
+  const fireReminderForTask = useCallback(
+    (task: TaskItem) => {
+      if (!task.scheduledTime) return;
+      const now = new Date();
+      const triggeredAt = now.toLocaleTimeString(
+        lang === "ar" ? "ar-EG" : "en-US",
+        { hour: "2-digit", minute: "2-digit" }
+      );
+      const taskNameAr = task.titleAr || task.titleEn;
+      const taskNameEn = task.titleEn || task.titleAr;
+      const notif: SmartNotification = {
+        id: `task-notif-${task.id}-${Date.now()}`,
+        habitId: `task:${task.id}`,
+        habitNameAr: taskNameAr,
+        habitNameEn: taskNameEn,
+        habitType: "build",
+        peakPeriod: inferPeakPeriodFromTime(task.scheduledTime),
+        scheduledTime: task.scheduledTime,
+        titleAr: `موعد المهمة: ${taskNameAr}`,
+        titleEn: `Task Reminder: ${taskNameEn}`,
+        bodyAr: `حان موعد تنفيذ "${taskNameAr}" (${task.durationMinutes} دقيقة).`,
+        bodyEn: `It's time for "${taskNameEn}" (${task.durationMinutes} min).`,
+        triggeredAt,
+        read: false,
+      };
+      if (bedtimeMutingActive) {
+        setNotifications((prev) =>
+          [{ ...notif, mutedInBedtime: true, read: true }, ...prev].slice(0, 30)
+        );
+        return;
+      }
+      setNotifications((prev) => [notif, ...prev].slice(0, 30));
+      setActiveToast(notif);
+      if (notificationSettings.soundEnabled) {
+        playGentleChime();
+      }
+      if (notificationSettings.browserPushEnabled) {
+        dispatchBrowserNotification(notif, lang);
+      }
+    },
+    [notificationSettings, lang, bedtimeMutingActive]
+  );
+
+  // Peak-time, task schedule & snooze reminder scheduler (checks every 10s when signed in)
   useEffect(() => {
     const isOnboarding =
       screen === ScreenId.WELCOME ||
@@ -968,7 +831,7 @@ export default function App() {
         2,
         "0"
       )}-${String(now.getDate()).padStart(2, "0")}`;
-      const currentHHMM = `${String(getCurrentHour(timeZone)).padStart(2, "0")}:${String(
+      const currentHHMM = `${String(now.getHours()).padStart(2, "0")}:${String(
         now.getMinutes()
       ).padStart(2, "0")}`;
       const nowMs = now.getTime();
@@ -996,6 +859,19 @@ export default function App() {
           return;
         }
       }
+
+      for (const task of tasks) {
+        if (task.completed || !task.scheduledTime) continue;
+        const taskKey = `task_${task.id}_${dateStr}_${task.scheduledTime}`;
+        if (
+          task.scheduledTime === currentHHMM &&
+          !triggeredKeys.includes(taskKey)
+        ) {
+          setTriggeredKeys((prev) => [...prev.slice(-49), taskKey]);
+          fireReminderForTask(task);
+          return;
+        }
+      }
     };
 
     checkSchedule();
@@ -1004,10 +880,12 @@ export default function App() {
   }, [
     screen,
     habits,
+    tasks,
     notificationSettings,
     snoozedUntil,
     triggeredKeys,
     fireReminderForHabit,
+    fireReminderForTask,
   ]);
 
   const toggleLang = () => setLang((prev) => (prev === "ar" ? "en" : "ar"));
@@ -1043,39 +921,9 @@ export default function App() {
     [theme]
   );
 
-  const rememberThemeChoice = useCallback((preference: ThemePreference) => {
-    setThemePreference(preference);
-    try {
-      localStorage.setItem(THEME_PREF_KEY, preference);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
   const toggleTheme = useCallback(() => {
-    const next: ThemeMode = theme === "light" ? "dark" : "light";
-    // A manual change ends "follow the device" for good.
-    rememberThemeChoice(next);
-    setThemeWithFade(next);
-  }, [theme, setThemeWithFade, rememberThemeChoice]);
-
-  const handleChooseTheme = useCallback(
-    (preference: ThemePreference) => {
-      rememberThemeChoice(preference);
-      setThemeWithFade(preference === "system" ? readDeviceTheme() : preference);
-      setThemePromptOpen(false);
-    },
-    [rememberThemeChoice, setThemeWithFade]
-  );
-
-  // A choice from the settings screen is a manual one too.
-  const handleSetTheme = useCallback(
-    (next: ThemeMode) => {
-      rememberThemeChoice(next);
-      setThemeWithFade(next);
-    },
-    [rememberThemeChoice, setThemeWithFade]
-  );
+    setThemeWithFade(theme === "light" ? "dark" : "light");
+  }, [theme, setThemeWithFade]);
 
   const handleToggleBedtimeQuick = useCallback(() => {
     setBedtimeSettings((prev) => {
@@ -1093,29 +941,347 @@ export default function App() {
     });
   }, []);
 
+  const inFlightTranslationsRef = useRef<Set<string>>(new Set());
+
+  const queueHabitTitleTranslation = useCallback(
+    (habitId: string, originalTitle: string, habitType?: HabitType) => {
+      const cleanedOriginal = originalTitle.trim();
+      if (!cleanedOriginal) return;
+      const flightKey = `habit:${habitId}:${cleanedOriginal}`;
+      if (inFlightTranslationsRef.current.has(flightKey)) return;
+      inFlightTranslationsRef.current.add(flightKey);
+
+      void resolveHabitBilingualNamesWithRetry(cleanedOriginal, {
+        type: habitType,
+        kind: "habit",
+        maxRetries: 3,
+        retryDelaysMs: [1500, 4000, 10000],
+      })
+        .then((resolved) => {
+          setHabits((prev) =>
+            prev.map((h) => {
+              if (h.id !== habitId) return h;
+              const matchesOriginal =
+                h.nameAr.trim() === cleanedOriginal ||
+                h.nameEn.trim() === cleanedOriginal;
+              if (!matchesOriginal && !h.translationPending) {
+                return h;
+              }
+              if (resolved.translationPending) {
+                return h.translationPending ? h : { ...h, translationPending: true };
+              }
+              return {
+                ...h,
+                nameAr: resolved.nameAr || h.nameAr,
+                nameEn: resolved.nameEn || h.nameEn,
+                translationPending: false,
+              };
+            })
+          );
+        })
+        .catch(() => {
+          // Keep original fallback title safely with translationPending: true
+        })
+        .finally(() => {
+          inFlightTranslationsRef.current.delete(flightKey);
+        });
+    },
+    []
+  );
+
+  const queueTaskTitleTranslation = useCallback(
+    (taskId: string, originalTitle: string) => {
+      const cleanedOriginal = originalTitle.trim();
+      if (!cleanedOriginal) return;
+      const flightKey = `task:${taskId}:${cleanedOriginal}`;
+      if (inFlightTranslationsRef.current.has(flightKey)) return;
+      inFlightTranslationsRef.current.add(flightKey);
+
+      void resolveHabitBilingualNamesWithRetry(cleanedOriginal, {
+        kind: "task",
+        maxRetries: 3,
+        retryDelaysMs: [1500, 4000, 10000],
+      })
+        .then((resolved) => {
+          if (resolved.translationPending) {
+            return translateHabitTitle(
+              cleanedOriginal,
+              detectUntranslatedTargetLang(cleanedOriginal) ?? "en",
+              "task"
+            ).then((fallbackText) => {
+              if (!fallbackText) return;
+              setTasks((prev) =>
+                prev.map((t) => {
+                  if (t.id !== taskId) return t;
+                  if (
+                    t.titleAr.trim() !== cleanedOriginal &&
+                    t.titleEn.trim() !== cleanedOriginal &&
+                    !t.translationPending
+                  ) {
+                    return t;
+                  }
+                  const targetLang = detectUntranslatedTargetLang(cleanedOriginal);
+                  return targetLang === "en"
+                    ? { ...t, titleEn: fallbackText, translationPending: false }
+                    : { ...t, titleAr: fallbackText, translationPending: false };
+                })
+              );
+            });
+          }
+
+          setTasks((prev) =>
+            prev.map((t) => {
+              if (t.id !== taskId) return t;
+              if (
+                t.titleAr.trim() !== cleanedOriginal &&
+                t.titleEn.trim() !== cleanedOriginal &&
+                !t.translationPending
+              ) {
+                return t;
+              }
+              return {
+                ...t,
+                titleAr: resolved.nameAr || t.titleAr,
+                titleEn: resolved.nameEn || t.titleEn,
+                translationPending: false,
+              };
+            })
+          );
+        })
+        .catch(() => {
+          // Keep original fallback title safely if translation fails
+        })
+        .finally(() => {
+          inFlightTranslationsRef.current.delete(flightKey);
+        });
+    },
+    []
+  );
+
+  const runBilingualSelfHealing = useCallback(
+    (habitList: Habit[], taskList: TaskItem[]) => {
+      for (const h of habitList) {
+        const reconciled = reconcileInconsistentHabitNames(h);
+        if (reconciled.changed && !reconciled.needsAsyncTranslation) {
+          setHabits((prev) =>
+            prev.map((cur) => (cur.id === h.id ? reconciled.habit : cur))
+          );
+        }
+        if (reconciled.needsAsyncTranslation && reconciled.sourceTitle) {
+          queueHabitTitleTranslation(h.id, reconciled.sourceTitle, h.type);
+        } else if (doesHabitNeedBilingualTranslation(h)) {
+          const source = (h.nameAr || h.nameEn).trim();
+          if (source) {
+            queueHabitTitleTranslation(h.id, source, h.type);
+          }
+        }
+      }
+
+      for (const t of taskList) {
+        if (doesTaskNeedBilingualTranslation(t)) {
+          const source = (t.titleAr || t.titleEn).trim();
+          if (source) {
+            queueTaskTitleTranslation(t.id, source);
+          }
+        }
+      }
+    },
+    [queueHabitTitleTranslation, queueTaskTitleTranslation]
+  );
+
+  const migratedLegacyTitlesRef = useRef(false);
+  useEffect(() => {
+    if (migratedLegacyTitlesRef.current) return;
+    migratedLegacyTitlesRef.current = true;
+    runBilingualSelfHealing(habits, tasks);
+  }, [habits, tasks, runBilingualSelfHealing]);
+
+  // One-time Step A scan over already-saved habits and tasks (never auto-deletes)
+  const [savedDuplicatePairs, setSavedDuplicatePairs] = useState<
+    Array<SavedDuplicatePair<Habit | TaskItem>>
+  >([]);
+  const [savedDupBannerDismissed, setSavedDupBannerDismissed] = useState(false);
+  const scannedSavedDuplicatesRef = useRef(false);
+
+  useEffect(() => {
+    if (scannedSavedDuplicatesRef.current) return;
+    scannedSavedDuplicatesRef.current = true;
+    const pairs = findSavedDuplicatePairs(habits, tasks);
+    if (pairs.length > 0) {
+      setSavedDuplicatePairs(pairs);
+    }
+  }, [habits, tasks]);
+
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => {
+      runBilingualSelfHealing(habitsRef.current, tasksRef.current);
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [runBilingualSelfHealing]);
+
   const handleToggleTask = (id: string) => {
     setTasks((prev) =>
       prev.map((task) => (task.id === id ? { ...task, completed: !task.completed } : task))
     );
   };
 
-  const handleAddTask = (title: string) => {
+  const handleAddTask = async (
+    title: string,
+    opts?: {
+      bypassDuplicateCheck?: boolean;
+      scheduledTime?: string;
+      durationMinutes?: number;
+    }
+  ): Promise<boolean> => {
+    const cleanTitle = cleanHabitDisplayName(title) || title.trim();
+    if (!cleanTitle || isIncompleteHabitTitle(cleanTitle, "task")) {
+      return false;
+    }
+
+    if (!opts?.bypassDuplicateCheck) {
+      const dup = await findSemanticDuplicateWithJudge(
+        cleanTitle,
+        tasks,
+        "task",
+        lang
+      );
+      if (dup.relation === "conflict") {
+        return false;
+      }
+      if (dup.relation === "same" && dup.match) {
+        const matchedTask = dup.match;
+        const bilingual = await resolveCoachBilingualNames({
+          fallbackTitle: cleanTitle,
+          kind: "task",
+          lang,
+          timeoutMs: 4000,
+        });
+        const identicalAfterNorm = isSameHabitTitleAfterNormalization(
+          {
+            nameAr: bilingual.nameAr || cleanTitle,
+            nameEn: bilingual.nameEn || cleanTitle,
+          },
+          {
+            nameAr: matchedTask.titleAr,
+            nameEn: matchedTask.titleEn,
+          }
+        );
+        if (identicalAfterNorm) {
+          return false;
+        }
+
+        const oldTitle = await resolvePopupDisplayName({
+          nameAr: matchedTask.titleAr,
+          nameEn: matchedTask.titleEn,
+          lang,
+          kind: "task",
+          timeoutMs: 4000,
+        });
+        const newTitle = bilingual.popupName || cleanTitle;
+        const copy = buildCoachConfirmCopy({
+          kind: "rename_task",
+          lang,
+          oldName: oldTitle,
+          newName: newTitle,
+        });
+        const confirmed = await requestConfirm({
+          kind: "rename_task",
+          ...copy,
+        });
+        if (!confirmed) {
+          return false;
+        }
+
+        const renamed = applyTaskRename(matchedTask, bilingual);
+        setTasks((prev) =>
+          prev.map((t) => (t.id === matchedTask.id ? renamed : t))
+        );
+        if (bilingual.translationPending) {
+          queueTaskTitleTranslation(
+            matchedTask.id,
+            bilingual.nameAr || bilingual.nameEn || cleanTitle
+          );
+        }
+        return true;
+      }
+    }
+
+    const taskId = `t-${Date.now()}`;
+    const bilingual = await resolveCoachBilingualNames({
+      fallbackTitle: cleanTitle,
+      kind: "task",
+      lang,
+      timeoutMs: 4000,
+    });
+    const finalDur = clampTaskDurationMinutes(
+      opts?.durationMinutes,
+      DEFAULT_TASK_DURATION_MINUTES
+    ).minutes;
+    const finalTime = normalizeTaskScheduledTime(opts?.scheduledTime);
+
     setTasks((prev) => [
       {
-        id: `t-${Date.now()}`,
-        titleAr: title,
-        titleEn: title,
-        durationMinutes: 25,
+        id: taskId,
+        titleAr: bilingual.nameAr,
+        titleEn: bilingual.nameEn,
+        durationMinutes: finalDur,
+        ...(finalTime ? { scheduledTime: finalTime } : {}),
         completed: false,
         category: "work",
-        subTasks: [],
+        ...(bilingual.translationPending ? { translationPending: true } : {}),
       },
       ...prev,
     ]);
+    if (bilingual.translationPending) {
+      queueTaskTitleTranslation(
+        taskId,
+        bilingual.nameAr || bilingual.nameEn || cleanTitle
+      );
+    }
+    return true;
   };
+
+  const handleMergeTask = useCallback(
+    (keepTaskId: string, suggestedDisplayName: string) => {
+      const cleaned =
+        cleanHabitDisplayName(suggestedDisplayName) ||
+        suggestedDisplayName.trim();
+      if (!cleaned) return;
+      const resolved = resolveHabitBilingualNamesSync(cleaned, { kind: "task" });
+      setTasks((prev) =>
+        prev.map((task) => {
+          if (task.id !== keepTaskId) return task;
+          const nextAr =
+            resolved.matchedCanonical || resolved.fromCache || !task.titleAr
+              ? resolved.nameAr || task.titleAr
+              : task.titleAr;
+          const nextEn =
+            resolved.matchedCanonical || resolved.fromCache || !task.titleEn
+              ? resolved.nameEn || task.titleEn
+              : task.titleEn;
+          return {
+            ...task,
+            titleAr: nextAr,
+            titleEn: nextEn,
+          };
+        })
+      );
+      if (resolved.translationPending) {
+        queueTaskTitleTranslation(keepTaskId, cleaned);
+      }
+    },
+    [queueTaskTitleTranslation]
+  );
 
   const handleDeleteTask = (id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
+    setTriggeredKeys((prev) => prev.filter((k) => !k.startsWith(`task_${id}_`)));
+    setNotifications((prev) => prev.filter((n) => n.habitId !== `task:${id}`));
   };
 
   const handleUpdateTaskTime = (
@@ -1123,18 +1289,38 @@ export default function App() {
     durationMinutes: number,
     scheduledTime?: string
   ) => {
-    const clampedMinutes = Math.max(1, Math.min(240, Math.round(durationMinutes)));
-    const cleanedTime = scheduledTime?.trim() || undefined;
+    const clamped = clampTaskDurationMinutes(
+      durationMinutes,
+      DEFAULT_TASK_DURATION_MINUTES
+    );
+    const normalizedTime = normalizeTaskScheduledTime(scheduledTime);
     setTasks((prev) =>
       prev.map((task) =>
         task.id === taskId
           ? {
               ...task,
-              durationMinutes: clampedMinutes,
-              scheduledTime: cleanedTime,
+              durationMinutes: clamped.minutes,
+              scheduledTime: normalizedTime,
             }
           : task
       )
+    );
+    // Reschedule task reminder cleanly: allow firing again at the new time and sync pending notifications
+    setTriggeredKeys((prev) =>
+      prev.filter((k) => !k.startsWith(`task_${taskId}_`))
+    );
+    setNotifications((prev) =>
+      normalizedTime
+        ? prev.map((n) =>
+            n.habitId === `task:${taskId}`
+              ? {
+                  ...n,
+                  scheduledTime: normalizedTime,
+                  peakPeriod: inferPeakPeriodFromTime(normalizedTime),
+                }
+              : n
+          )
+        : prev.filter((n) => n.habitId !== `task:${taskId}`)
     );
   };
 
@@ -1188,15 +1374,16 @@ export default function App() {
     outcome: CheckInOutcome,
     mood: number,
     craving: number,
-    note: string
+    note: string,
+    streakIncrement = 1
   ) => {
-    setLastLoggedHabit({ id: habitId, key: Date.now() });
+    const safeDelta = Math.max(1, Math.round(streakIncrement));
     const targetHabit = habits.find((h) => h.id === habitId);
     if (targetHabit && outcome !== "relapsed") {
       const prevMilestones = computeHabitMilestones(targetHabit);
       const nextMilestones = computeHabitMilestones({
         ...targetHabit,
-        streakDays: targetHabit.streakDays + 1,
+        streakDays: targetHabit.streakDays + safeDelta,
       });
       const newlyReached = nextMilestones.filter((nextMs, idx) => {
         const prevMs = prevMilestones[idx];
@@ -1217,7 +1404,7 @@ export default function App() {
       prev.map((h) => {
         if (h.id !== habitId) return h;
         const nextStreak =
-          outcome === "relapsed" ? 0 : h.streakDays + 1;
+          outcome === "relapsed" ? 0 : h.streakDays + safeDelta;
         return {
           ...h,
           streakDays: nextStreak,
@@ -1228,21 +1415,24 @@ export default function App() {
               mood,
               craving,
               note: note || undefined,
-              // Cairo date, not the device date, so a late-night check-in lands
-              // on the right day.
-              dateKey: getTodayDateKeyTZ(timeZone),
-              loggedHour: getCurrentHour(timeZone),
-              timestamp: formatTime(new Date(), lang === "ar" ? "ar" : "en", timeZone),
+              dateKey: (() => {
+                const now = new Date();
+                return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+                  2,
+                  "0"
+                )}-${String(now.getDate()).padStart(2, "0")}`;
+              })(),
+              loggedHour: new Date().getHours(),
+              timestamp: new Date().toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
             },
             ...h.checkIns,
           ],
         };
       })
     );
-
-    // Save immediately (not debounced) so level progress (streakDays) persists
-    // even if the user refreshes right after checking in.
-    setTimeout(() => saveToBackendNow(), 0);
 
     if (habitId === "smoking") {
       const computedRisk = Math.min(92, Math.max(22, Math.round(craving * 8 + (10 - mood) * 2)));
@@ -1273,7 +1463,11 @@ export default function App() {
   };
 
   const handleUndoHabitToday = (habitId: string) => {
-    const todayKey = getTodayDateKeyTZ(timeZone);
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}-${String(now.getDate()).padStart(2, "0")}`;
 
     let nextLatestForSmoking: Habit["checkIns"][number] | undefined;
     let didUndo = false;
@@ -1341,27 +1535,41 @@ export default function App() {
         setInsight(INITIAL_INSIGHT);
       }
     }
-
-    // Save immediately so level progress persists after refresh
-    setTimeout(() => saveToBackendNow(), 0);
   };
 
   const handleAddHabit = (
     name: string,
     type: HabitType,
     goalDays: number,
-    category: HabitCategory = "health"
-  ) => {
+    category: HabitCategory = "health",
+    opts?: { bypassDuplicateCheck?: boolean }
+  ): boolean => {
+    const cleanTitle = sanitizeHabitDisplayTitle(name) || name.trim();
+    if (!cleanTitle || isIncompleteHabitTitle(cleanTitle, "habit")) {
+      return false;
+    }
+    if (!opts?.bypassDuplicateCheck) {
+      const dupCheck = findSemanticDuplicate(
+        { name: cleanTitle, type },
+        habits,
+        "habit"
+      );
+      if (dupCheck.relation === "same") {
+        return false;
+      }
+    }
+    const bilingual = resolveHabitBilingualNamesSync(cleanTitle, type);
     const newHabit: Habit = {
       id: `h-${Date.now()}`,
-      nameAr: name,
-      nameEn: name,
+      nameAr: bilingual.nameAr || cleanTitle,
+      nameEn: bilingual.nameEn || cleanTitle,
       type,
       category,
       streakDays: 0,
       goalDays,
       unitAr: "أيام",
       unitEn: "days",
+      ...(bilingual.translationPending ? { translationPending: true } : {}),
       checkIns: [],
     };
     setHabits((prev) => [...prev, newHabit]);
@@ -1371,11 +1579,58 @@ export default function App() {
     ]);
     setNotificationSettings((prev) => ({
       ...prev,
-      reminders: prev.reminders.some((r) => r.habitId === newHabit.id)
-        ? prev.reminders
-        : [...prev.reminders, createDefaultReminderForHabit(newHabit)],
+      reminders: [...prev.reminders, createDefaultReminderForHabit(newHabit)],
     }));
+    if (bilingual.translationPending) {
+      queueHabitTitleTranslation(newHabit.id, cleanTitle, type);
+    }
+    return true;
   };
+
+  const habitsRef = useRef(habits);
+  habitsRef.current = habits;
+
+  const handleMergeHabit = useCallback(
+    (keepHabitId: string, suggestedDisplayName: string) => {
+      const targetHabit = habitsRef.current.find((h) => h.id === keepHabitId);
+      const preview = targetHabit
+        ? mergeHabitWithBilingualNames(targetHabit, suggestedDisplayName)
+        : null;
+      const cleanedFallback =
+        cleanHabitDisplayName(suggestedDisplayName) || suggestedDisplayName.trim();
+      if (!cleanedFallback) return;
+
+      setHabits((prev) =>
+        prev.map((h) => {
+          if (h.id !== keepHabitId) return h;
+          return mergeHabitWithBilingualNames(h, suggestedDisplayName)?.habit ?? h;
+        })
+      );
+
+      if (preview && preview.resolved.translationPending) {
+        queueHabitTitleTranslation(
+          keepHabitId,
+          preview.cleanedInput,
+          targetHabit?.type
+        );
+      }
+    },
+    [queueHabitTitleTranslation]
+  );
+
+  const handleAwardVisionStreakBonus = useCallback(
+    (habitId: string, bonus = 1) => {
+      const safeBonus = Math.max(1, Math.round(bonus));
+      setHabits((prev) =>
+        prev.map((h) =>
+          h.id === habitId
+            ? { ...h, streakDays: h.streakDays + safeBonus }
+            : h
+        )
+      );
+    },
+    []
+  );
 
   const handleUpdateHabitMotivation = (habitId: string, why: string) => {
     setHabits((prev) =>
@@ -1408,17 +1663,21 @@ export default function App() {
     );
   };
 
-  const handleDeleteHabit = (habitId: string) => {
+  const handleDeleteHabit = useCallback((habitId: string) => {
     setHabits((prev) => prev.filter((h) => h.id !== habitId));
     setHabitProofs((prev) => prev.filter((p) => p.habitId !== habitId));
     setNotificationSettings((prev) => ({
       ...prev,
       reminders: prev.reminders.filter((r) => r.habitId !== habitId),
     }));
-    if (preselectedHabitId === habitId) {
-      setPreselectedHabitId(null);
-    }
-  };
+    setSnoozedUntil((prev) => {
+      if (!(habitId in prev)) return prev;
+      const next = { ...prev };
+      delete next[habitId];
+      return next;
+    });
+    setPreselectedHabitId((curr) => (curr === habitId ? null : curr));
+  }, []);
 
   const handleToggleHabitProofSelected = (habitId: string) => {
     setHabitProofs((prev) => {
@@ -1468,12 +1727,28 @@ export default function App() {
     });
   };
 
+  const handleClearChat = () => {
+    setMessages([]);
+    clearShortTermSummary();
+  };
+
+  const handleDeleteMessage = (id: string) => {
+    setMessages((prev) => applyMessageDelete(prev, id).updatedMessages);
+  };
+
   const handleEditMessage = (id: string, nextContent: string) => {
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === id && m.role === "user" ? { ...m, content: nextContent } : m
-      )
-    );
+    setMessages((prev) => applyUserMessageEdit(prev, id, nextContent).updatedMessages);
+  };
+
+  const handleRespondHabitProposal = (
+    messageId: string,
+    proposal: PendingHabitProposal,
+    accepted: boolean
+  ) => {
+    if (accepted) {
+      handleAddHabit(proposal.title, proposal.type, 21, proposal.category);
+    }
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
   };
 
   const handleRefreshInsight = async () => {
@@ -1527,7 +1802,10 @@ export default function App() {
     const entry: DailyReflection = {
       id: `ref-${Date.now()}`,
       dateKey: todayKey,
-      timestamp: formatTime(new Date(), lang === "ar" ? "ar" : "en", timeZone),
+      timestamp: new Date().toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
       content,
       bedtimeMood,
       sentimentScore: scoreReflectionLocally(content, bedtimeMood),
@@ -1543,7 +1821,11 @@ export default function App() {
   };
 
   const handleRecordFocusMinutes = useCallback((minutes: number) => {
-    const todayKey = getTodayDateKeyTZ(timeZone);
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}-${String(now.getDate()).padStart(2, "0")}`;
     setFocusHistory((prev) => {
       const existing = prev.find((r) => r.dateKey === todayKey);
       if (existing) {
@@ -1567,17 +1849,21 @@ export default function App() {
     setHabitProofs(createInitialHabitProofs(INITIAL_HABITS));
     setInsight(INITIAL_INSIGHT);
     setMessages(INITIAL_MESSAGES);
-    setUserFirstName("");
+    setUserFirstName("عمر");
     setUserLastName("");
+    setUserGender("auto");
     setUserAvatar(null);
+    setInitialGoalNote("");
     setUserProfileText("");
+    setCoachProfile(DEFAULT_COACH_PROFILE);
+    setLearnedFacts([]);
     setNotificationSettings(INITIAL_NOTIFICATION_SETTINGS);
     setBedtimeSettings(INITIAL_BEDTIME_SETTINGS);
     setNotifications([]);
     setTriggeredKeys([]);
     setSnoozedUntil({});
     setJoinedChallengeIds(["ch-smoke-free"]);
-    setReflections([]);
+    setReflections(createInitialReflections());
     setFocusHistory(createInitialFocusHistory());
     setNewlyUnlockedTrophyId(null);
     knownUnlockedTrophiesRef.current = new Set(
@@ -1586,8 +1872,1676 @@ export default function App() {
         .map((tr) => tr.id)
     );
     setActiveToast(null);
-    localStorage.removeItem(STORAGE_KEY);
+    saveCoachMemoryFacts([]);
+    clearCoachRagMemories();
+    clearShortTermSummary();
+    safeStorage.removeItem(STORAGE_KEY);
   };
+
+  const activeHabits = useMemo(
+    () => habits.filter((h) => !h.archived),
+    [habits]
+  );
+
+  const handleUpdateCoachProfile = useCallback((patch: Partial<CoachProfile>) => {
+    setCoachProfile((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  type ConfirmAnswerPayload = {
+    confirmed: boolean;
+    taskTime?: ConfirmTaskTimeValues;
+  };
+  type QueuedConfirmEntry = {
+    request: ConfirmDialogRequest;
+    resolve: (result: ConfirmAnswerPayload) => void;
+  };
+  const [activeConfirm, setActiveConfirm] = useState<ConfirmDialogRequest | null>(
+    null
+  );
+  const activeConfirmEntryRef = useRef<QueuedConfirmEntry | null>(null);
+  const confirmQueueRef = useRef<QueuedConfirmEntry[]>([]);
+
+  const enqueueConfirm = useCallback(
+    (options: ConfirmRequestOptions): Promise<ConfirmAnswerPayload> => {
+      return new Promise<ConfirmAnswerPayload>((resolve) => {
+        const entry: QueuedConfirmEntry = {
+          request: {
+            ...options,
+            id: `confirm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          },
+          resolve,
+        };
+        if (!activeConfirmEntryRef.current) {
+          activeConfirmEntryRef.current = entry;
+          setActiveConfirm(entry.request);
+        } else {
+          confirmQueueRef.current.push(entry);
+        }
+      });
+    },
+    []
+  );
+
+  const requestConfirm = useCallback(
+    async (options: ConfirmRequestOptions): Promise<boolean> => {
+      const res = await enqueueConfirm(options);
+      return res.confirmed;
+    },
+    [enqueueConfirm]
+  );
+
+  const requestTaskCreateConfirm = useCallback(
+    (options: ConfirmRequestOptions): Promise<ConfirmAnswerPayload> => {
+      return enqueueConfirm(options);
+    },
+    [enqueueConfirm]
+  );
+
+  const handleConfirmAnswer = useCallback(
+    (confirmed: boolean, taskTime?: ConfirmTaskTimeValues) => {
+      const current = activeConfirmEntryRef.current;
+      if (current) {
+        activeConfirmEntryRef.current = null;
+        current.resolve({ confirmed, taskTime });
+      }
+      const next = confirmQueueRef.current.shift() ?? null;
+      if (next) {
+        activeConfirmEntryRef.current = next;
+        setActiveConfirm(next.request);
+      } else {
+        setActiveConfirm(null);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (activeConfirmEntryRef.current) {
+        activeConfirmEntryRef.current.resolve({ confirmed: false });
+        activeConfirmEntryRef.current = null;
+      }
+      while (confirmQueueRef.current.length > 0) {
+        const pending = confirmQueueRef.current.shift();
+        pending?.resolve({ confirmed: false });
+      }
+    };
+  }, []);
+
+  const handleExecuteCoachTool = useCallback(
+    async (
+      name: CoachToolName,
+      args: Record<string, unknown>
+    ): Promise<ToolExecutionResult> => {
+      const actionId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      if (name === "create_task") {
+        const rawTitleAr = String(args.title_ar ?? "").trim();
+        const rawTitleEn = String(args.title_en ?? "").trim();
+        const legacyTitle = String(args.title ?? "").trim();
+        const primaryTitle =
+          (lang === "ar"
+            ? rawTitleAr || rawTitleEn
+            : rawTitleEn || rawTitleAr) || legacyTitle;
+        const initialScheduledTime = normalizeTaskScheduledTime(
+          args.scheduled_time ?? args.dueTime
+        );
+        const initialDurationMinutes = clampTaskDurationMinutes(
+          args.duration_minutes,
+          DEFAULT_TASK_DURATION_MINUTES
+        ).minutes;
+        const rawPriority = String(args.priority ?? "medium").toLowerCase();
+        const priority: "low" | "medium" | "high" =
+          rawPriority === "high" || rawPriority === "low"
+            ? rawPriority
+            : "medium";
+
+        if (!primaryTitle || isIncompleteHabitTitle(primaryTitle, "task")) {
+          const errAction: CoachToolAction = {
+            id: actionId,
+            type: "create_task",
+            labelAr: "تعذر إنشاء المهمة (الاسم ناقص)",
+            labelEn: "Could not create task (incomplete title)",
+            status: "error",
+          };
+          return {
+            action: errAction,
+            toolOutput: {
+              ok: false,
+              error:
+                "Incomplete task title. Do NOT retry. Ask the user what exactly.",
+            },
+          };
+        }
+
+        const taskDup = await findSemanticDuplicateWithJudge(
+          primaryTitle,
+          tasks,
+          "task",
+          lang
+        );
+
+        if (taskDup.relation === "conflict" && taskDup.match) {
+          const matchedTask = taskDup.match;
+          const existingName =
+            lang === "ar"
+              ? matchedTask.titleAr || matchedTask.titleEn
+              : matchedTask.titleEn || matchedTask.titleAr;
+          return {
+            action: {
+              id: actionId,
+              type: "create_task",
+              labelAr: `تعارض في المهمة مع: ${existingName}`,
+              labelEn: `Task conflict with: ${existingName}`,
+              status: "error",
+            },
+            toolOutput: {
+              ok: false,
+              conflict: true,
+              relation: "conflict",
+              existingTask: matchedTask,
+            },
+          };
+        }
+
+        if (taskDup.relation === "same" && taskDup.match) {
+          const matchedTask = taskDup.match;
+          const bilingualNew = await resolveCoachBilingualNames({
+            titleAr: rawTitleAr,
+            titleEn: rawTitleEn,
+            fallbackTitle: legacyTitle || primaryTitle,
+            kind: "task",
+            lang,
+            timeoutMs: 4000,
+          });
+
+          const identicalAfterNorm = isSameHabitTitleAfterNormalization(
+            {
+              nameAr: bilingualNew.nameAr || rawTitleAr || legacyTitle,
+              nameEn: bilingualNew.nameEn || rawTitleEn || legacyTitle,
+            },
+            {
+              nameAr: matchedTask.titleAr,
+              nameEn: matchedTask.titleEn,
+            }
+          );
+
+          if (identicalAfterNorm) {
+            const existingName =
+              lang === "ar"
+                ? matchedTask.titleAr || matchedTask.titleEn
+                : matchedTask.titleEn || matchedTask.titleAr;
+            return {
+              action: {
+                id: actionId,
+                type: "create_task",
+                labelAr: `المهمة موجودة بالفعل: ${matchedTask.titleAr || matchedTask.titleEn}`,
+                labelEn: `Task already exists: ${matchedTask.titleEn || matchedTask.titleAr}`,
+                status: "success",
+              },
+              toolOutput: {
+                ok: true,
+                alreadyExists: true,
+                relation: "same",
+                suggested_message_ar: taskDup.suggestedMessageAr,
+                task: matchedTask,
+                existingName,
+              },
+            };
+          }
+
+          const oldDisplayTitle = await resolvePopupDisplayName({
+            nameAr: matchedTask.titleAr,
+            nameEn: matchedTask.titleEn,
+            lang,
+            kind: "task",
+            timeoutMs: 4000,
+          });
+          const newDisplayTitle = bilingualNew.popupName || primaryTitle;
+          const renameCopy = buildCoachConfirmCopy({
+            kind: "rename_task",
+            lang,
+            oldName: oldDisplayTitle,
+            newName: newDisplayTitle,
+          });
+          const confirmedRename = await requestConfirm({
+            kind: "rename_task",
+            ...renameCopy,
+          });
+
+          if (!confirmedRename) {
+            return {
+              action: {
+                id: actionId,
+                type: "create_task",
+                labelAr: `تم الإبقاء على اسم المهمة: ${oldDisplayTitle}`,
+                labelEn: `Kept existing task name: ${oldDisplayTitle}`,
+                status: "cancelled",
+              },
+              toolOutput: {
+                ok: true,
+                alreadyExists: true,
+                renamed: false,
+                task: matchedTask,
+              },
+            };
+          }
+
+          const renamedTask = applyTaskRename(matchedTask, bilingualNew);
+          setTasks((prev) =>
+            prev.map((t) => (t.id === matchedTask.id ? renamedTask : t))
+          );
+          if (bilingualNew.translationPending) {
+            queueTaskTitleTranslation(
+              matchedTask.id,
+              bilingualNew.nameAr || bilingualNew.nameEn || primaryTitle
+            );
+          }
+
+          return {
+            action: {
+              id: actionId,
+              type: "create_task",
+              labelAr: "تم تعديل اسم المهمة",
+              labelEn: "Task renamed",
+              detailAr: `${matchedTask.titleAr || matchedTask.titleEn} ← ${renamedTask.titleAr || renamedTask.titleEn}`,
+              detailEn: `${matchedTask.titleEn || matchedTask.titleAr} → ${renamedTask.titleEn || renamedTask.titleAr}`,
+              status: "success",
+            },
+            toolOutput: {
+              ok: true,
+              renamed: true,
+              task: renamedTask,
+              title:
+                lang === "ar"
+                  ? renamedTask.titleAr || renamedTask.titleEn
+                  : renamedTask.titleEn || renamedTask.titleAr,
+            },
+          };
+        }
+
+        const bilingual = await resolveCoachBilingualNames({
+          titleAr: rawTitleAr,
+          titleEn: rawTitleEn,
+          fallbackTitle: legacyTitle || primaryTitle,
+          kind: "task",
+          lang,
+          timeoutMs: 4000,
+        });
+        const popupName = bilingual.popupName || primaryTitle;
+        const copy = buildCoachConfirmCopy({
+          kind: "create_task",
+          lang,
+          name: popupName,
+        });
+        const confirmResult = await requestTaskCreateConfirm({
+          kind: "create_task",
+          ...copy,
+          showTaskTimeInputs: true,
+          initialTaskTime: {
+            scheduledTime: initialScheduledTime,
+            durationMinutes: initialDurationMinutes,
+          },
+        });
+        if (!confirmResult.confirmed) {
+          return {
+            action: {
+              id: actionId,
+              type: "create_task",
+              labelAr: `تم إلغاء إضافة المهمة: ${bilingual.nameAr || popupName}`,
+              labelEn: `Cancelled adding task: ${bilingual.nameEn || popupName}`,
+              status: "cancelled",
+            },
+            toolOutput: {
+              ok: false,
+              cancelledByUser: true,
+              message: USER_DECLINED_TOOL_MESSAGE,
+            },
+          };
+        }
+
+        const confirmedDuration = clampTaskDurationMinutes(
+          confirmResult.taskTime?.durationMinutes,
+          initialDurationMinutes
+        ).minutes;
+        const confirmedScheduledTime =
+          confirmResult.taskTime !== undefined
+            ? normalizeTaskScheduledTime(confirmResult.taskTime.scheduledTime)
+            : initialScheduledTime;
+
+        const taskId = `t-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+        const finalAr = bilingual.nameAr;
+        const finalEn = bilingual.nameEn;
+        const needsAsyncTranslation = bilingual.translationPending;
+
+        const newTask: TaskItem = {
+          id: taskId,
+          titleAr: finalAr,
+          titleEn: finalEn,
+          durationMinutes: confirmedDuration,
+          ...(confirmedScheduledTime
+            ? { scheduledTime: confirmedScheduledTime }
+            : {}),
+          priority,
+          completed: false,
+          category: "work",
+          ...(needsAsyncTranslation ? { translationPending: true } : {}),
+        };
+        setTasks((prev) => [newTask, ...prev]);
+        if (needsAsyncTranslation) {
+          queueTaskTitleTranslation(
+            taskId,
+            finalAr || finalEn || primaryTitle
+          );
+        }
+
+        const displayTitle =
+          lang === "ar" ? finalAr || finalEn : finalEn || finalAr;
+        const detailParts = [
+          confirmedScheduledTime,
+          `${confirmedDuration} ${lang === "ar" ? "د" : "min"}`,
+          priority,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return {
+          action: {
+            id: actionId,
+            type: "create_task",
+            labelAr: `تم إنشاء مهمة: ${finalAr || finalEn}`,
+            labelEn: `Task Created: ${finalEn || finalAr}`,
+            detailAr: detailParts || undefined,
+            detailEn: detailParts || undefined,
+            status: "success",
+          },
+          toolOutput: {
+            ok: true,
+            task: newTask,
+            title: displayTitle,
+            ...(taskDup.relation === "related" && taskDup.match
+              ? {
+                  relatedTask: {
+                    id: taskDup.match.id,
+                    title:
+                      lang === "ar"
+                        ? taskDup.match.titleAr || taskDup.match.titleEn
+                        : taskDup.match.titleEn || taskDup.match.titleAr,
+                  },
+                  suggested_message_ar: taskDup.suggestedMessageAr,
+                }
+              : {}),
+          },
+        };
+      }
+
+      if (name === "update_task_time") {
+        const query = String(args.taskName ?? args.taskTitle ?? "").trim();
+        const taskMatch = findBestNamedItemMatch(query, tasks, (t) => [
+          t.titleAr,
+          t.titleEn,
+        ]);
+        if (taskMatch.ambiguous) {
+          const candNames = taskMatch.candidates
+            .map((t) =>
+              lang === "ar" ? t.titleAr || t.titleEn : t.titleEn || t.titleAr
+            )
+            .join(" / ");
+          return {
+            action: {
+              id: actionId,
+              type: "update_task_time",
+              labelAr: `يوجد أكثر من مهمة مطابقة — حدد الاسم الكامل`,
+              labelEn: `Multiple matching tasks found — specify full title`,
+              detailAr: candNames,
+              detailEn: candNames,
+              status: "not_found",
+            },
+            toolOutput: {
+              ok: false,
+              ambiguous: true,
+              candidates: taskMatch.candidates.map((t) =>
+                lang === "ar" ? t.titleAr || t.titleEn : t.titleEn || t.titleAr
+              ),
+            },
+          };
+        }
+
+        let matched = taskMatch.match;
+        if (!matched && query) {
+          // Search across all tasks including completed/old ones
+          const semanticMatch = findSemanticDuplicate(
+            query,
+            tasks.map((t) => ({ ...t, completed: false })),
+            "task"
+          );
+          if (semanticMatch.relation === "same" && semanticMatch.match) {
+            matched = tasks.find((t) => t.id === semanticMatch.match?.id) ?? null;
+          }
+        }
+
+        if (!matched) {
+          return {
+            action: {
+              id: actionId,
+              type: "update_task_time",
+              labelAr: `لم يُعثر على مهمة مطابقة: ${query}`,
+              labelEn: `Task not found: ${query}`,
+              status: "not_found",
+            },
+            toolOutput: { ok: false, error: "Task not found" },
+          };
+        }
+
+        const hasTimeArg =
+          args.scheduled_time !== undefined || args.dueTime !== undefined;
+        const hasDurationArg =
+          args.duration_minutes !== undefined &&
+          args.duration_minutes !== null &&
+          String(args.duration_minutes).trim() !== "";
+
+        const nextScheduledTime = hasTimeArg
+          ? normalizeTaskScheduledTime(args.scheduled_time ?? args.dueTime)
+          : matched.scheduledTime;
+        const nextDuration = hasDurationArg
+          ? clampTaskDurationMinutes(
+              args.duration_minutes,
+              matched.durationMinutes
+            ).minutes
+          : matched.durationMinutes;
+
+        const includeDuration =
+          hasDurationArg ||
+          (!matched.scheduledTime && !nextScheduledTime);
+        const oldTimeLabel = formatTaskTimeLabelForConfirm(
+          matched.scheduledTime,
+          matched.durationMinutes,
+          lang,
+          includeDuration
+        );
+        const newTimeLabel = formatTaskTimeLabelForConfirm(
+          nextScheduledTime,
+          nextDuration,
+          lang,
+          includeDuration
+        );
+
+        const popupTitle = await resolvePopupDisplayName({
+          nameAr: matched.titleAr,
+          nameEn: matched.titleEn,
+          lang,
+          kind: "task",
+          timeoutMs: 4000,
+        });
+        const copy = buildCoachConfirmCopy({
+          kind: "update_task_time",
+          lang,
+          name: popupTitle,
+          oldTime: oldTimeLabel,
+          newTime: newTimeLabel,
+        });
+        const confirmed = await requestConfirm({
+          kind: "update_task_time",
+          ...copy,
+        });
+
+        if (!confirmed) {
+          return {
+            action: {
+              id: actionId,
+              type: "update_task_time",
+              labelAr: `تم إلغاء تعديل وقت المهمة: ${popupTitle}`,
+              labelEn: `Cancelled updating time for: ${popupTitle}`,
+              status: "cancelled",
+            },
+            toolOutput: {
+              ok: false,
+              cancelledByUser: true,
+              message: USER_DECLINED_TOOL_MESSAGE,
+            },
+          };
+        }
+
+        handleUpdateTaskTime(matched.id, nextDuration, nextScheduledTime);
+        return {
+          action: {
+            id: actionId,
+            type: "update_task_time",
+            labelAr: `تم تعديل وقت المهمة: ${matched.titleAr || matched.titleEn}`,
+            labelEn: `Task time updated: ${matched.titleEn || matched.titleAr}`,
+            detailAr: `${oldTimeLabel} ← ${newTimeLabel}`,
+            detailEn: `${oldTimeLabel} → ${newTimeLabel}`,
+            status: "success",
+          },
+          toolOutput: {
+            ok: true,
+            updatedTime: true,
+            taskId: matched.id,
+            title:
+              lang === "ar"
+                ? matched.titleAr || matched.titleEn
+                : matched.titleEn || matched.titleAr,
+            scheduledTime: nextScheduledTime ?? null,
+            durationMinutes: nextDuration,
+          },
+        };
+      }
+
+      if (name === "delete_task") {
+        const query = String(args.taskTitle ?? "").trim();
+        const taskMatch = findBestNamedItemMatch(query, tasks, (t) => [
+          t.titleAr,
+          t.titleEn,
+        ]);
+        if (taskMatch.ambiguous) {
+          const candNames = taskMatch.candidates
+            .map((t) => (lang === "ar" ? t.titleAr : t.titleEn))
+            .join(" / ");
+          return {
+            action: {
+              id: actionId,
+              type: "delete_task",
+              labelAr: `يوجد أكثر من مهمة مطابقة — حدد الاسم الكامل`,
+              labelEn: `Multiple matching tasks found — specify full title`,
+              detailAr: candNames,
+              detailEn: candNames,
+              status: "not_found",
+            },
+            toolOutput: {
+              ok: false,
+              ambiguous: true,
+              candidates: taskMatch.candidates.map((t) =>
+                lang === "ar" ? t.titleAr : t.titleEn
+              ),
+            },
+          };
+        }
+        const matched = taskMatch.match;
+        if (!matched) {
+          return {
+            action: {
+              id: actionId,
+              type: "delete_task",
+              labelAr: `لم يُعثر على مهمة مطابقة: ${args.taskTitle ?? ""}`,
+              labelEn: `Task not found: ${args.taskTitle ?? ""}`,
+              status: "not_found",
+            },
+            toolOutput: { ok: false, error: "Task not found" },
+          };
+        }
+
+        const popupTitle = await resolvePopupDisplayName({
+          nameAr: matched.titleAr,
+          nameEn: matched.titleEn,
+          lang,
+          kind: "task",
+          timeoutMs: 4000,
+        });
+        const deleteCopy = buildCoachConfirmCopy({
+          kind: "delete_task",
+          lang,
+          name: popupTitle,
+        });
+        const confirmed = await requestConfirm({
+          kind: "delete_task",
+          ...deleteCopy,
+        });
+        if (!confirmed) {
+          return {
+            action: {
+              id: actionId,
+              type: "delete_task",
+              labelAr: `تم إلغاء حذف المهمة: ${popupTitle}`,
+              labelEn: `Cancelled deleting task: ${popupTitle}`,
+              status: "cancelled",
+            },
+            toolOutput: {
+              ok: false,
+              cancelledByUser: true,
+              message: USER_DECLINED_TOOL_MESSAGE,
+            },
+          };
+        }
+
+        handleDeleteTask(matched.id);
+        const deletedTitle =
+          (lang === "ar" ? matched.titleAr : matched.titleEn) || popupTitle;
+        return {
+          action: {
+            id: actionId,
+            type: "delete_task",
+            labelAr: `تم حذف المهمة: ${deletedTitle}`,
+            labelEn: `Task Deleted: ${deletedTitle}`,
+            status: "success",
+          },
+          toolOutput: { ok: true, deletedTaskId: matched.id, title: deletedTitle },
+        };
+      }
+
+      if (name === "complete_habit") {
+        const query = String(args.habitName ?? "").trim();
+        const habitMatch = findBestNamedItemMatch(query, activeHabits, (h) => [
+          h.nameAr,
+          h.nameEn,
+        ]);
+
+        if (habitMatch.ambiguous) {
+          const candNames = habitMatch.candidates
+            .map((h) => (lang === "ar" ? h.nameAr : h.nameEn))
+            .join(" / ");
+          return {
+            action: {
+              id: actionId,
+              type: "complete_habit",
+              labelAr: `يوجد أكثر من عادة مطابقة — حدد الاسم الكامل`,
+              labelEn: `Multiple matching habits found — specify full name`,
+              detailAr: candNames,
+              detailEn: candNames,
+              status: "not_found",
+            },
+            toolOutput: {
+              ok: false,
+              ambiguous: true,
+              candidates: habitMatch.candidates.map((h) =>
+                lang === "ar" ? h.nameAr : h.nameEn
+              ),
+            },
+          };
+        }
+
+        const matched = habitMatch.match;
+
+        if (!matched) {
+          return {
+            action: {
+              id: actionId,
+              type: "complete_habit",
+              labelAr: `لم يُعثر على العادة: ${args.habitName ?? ""}`,
+              labelEn: `Habit not found: ${args.habitName ?? ""}`,
+              status: "not_found",
+            },
+            toolOutput: { ok: false, error: "Habit not found" },
+          };
+        }
+
+        const now = new Date();
+        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+          2,
+          "0"
+        )}-${String(now.getDate()).padStart(2, "0")}`;
+
+        const alreadyDone = matched.checkIns.some(
+          (ci) =>
+            ci.outcome !== "relapsed" &&
+            (ci.dateKey === todayKey ||
+              (!ci.dateKey &&
+                (ci.timestamp.startsWith("اليوم") ||
+                  ci.timestamp.toLowerCase().startsWith("today"))))
+        );
+
+        if (!alreadyDone) {
+          handleLogHabit(matched.id, "succeeded", 8, 2, "AI Coach check-in");
+        }
+
+        const habitTitle = lang === "ar" ? matched.nameAr : matched.nameEn;
+        return {
+          action: {
+            id: actionId,
+            type: "complete_habit",
+            labelAr: `تم إنجاز العادة: ${habitTitle}`,
+            labelEn: `Habit Completed: ${habitTitle}`,
+            detailAr: alreadyDone ? "مكتملة بالفعل اليوم" : "تم تحديث السلسلة اليومية",
+            detailEn: alreadyDone ? "Already completed today" : "Daily streak updated",
+            status: "success",
+          },
+          toolOutput: {
+            ok: true,
+            habitId: matched.id,
+            habitName: habitTitle,
+            alreadyDone,
+          },
+        };
+      }
+
+      if (name === "create_habit") {
+        const rawTitleAr = String(args.title_ar ?? "").trim();
+        const rawTitleEn = String(args.title_en ?? "").trim();
+        const legacyTitle = String(args.title ?? "").trim();
+        const rawTitle =
+          (lang === "ar"
+            ? rawTitleAr || rawTitleEn
+            : rawTitleEn || rawTitleAr) || legacyTitle;
+        const title = sanitizeHabitDisplayTitle(rawTitle) || rawTitle;
+        const frequency =
+          String(args.frequency ?? "daily").toLowerCase() === "weekly"
+            ? "weekly"
+            : "daily";
+        const rawType = String(args.type ?? "").toLowerCase();
+        const explicitType: HabitType | null =
+          rawType === "quit" ? "quit" : rawType === "build" ? "build" : null;
+        const parsedInferred = parseHabitConcept(
+          rawTitleAr || rawTitleEn || title,
+          null
+        );
+        const habitType: HabitType =
+          explicitType === "quit" ||
+          parsedInferred.typeUsed === "quit" ||
+          (parsedInferred.isViceSubject && !parsedInferred.hasExplicitBuildWrapper) ||
+          isQuitHabitTitle(undefined, rawTitleAr || rawTitleEn || title)
+            ? "quit"
+            : explicitType ?? "build";
+        const rawCategory = String(args.category ?? "health").toLowerCase();
+        const category: HabitCategory =
+          rawCategory === "productivity" ||
+          rawCategory === "mind" ||
+          rawCategory === "social"
+            ? rawCategory
+            : "health";
+
+        if (!title || isIncompleteHabitTitle(title, "habit")) {
+          return {
+            action: {
+              id: actionId,
+              type: "create_habit",
+              labelAr: "تعذر إنشاء العادة (الاسم ناقص)",
+              labelEn: "Could not create habit (incomplete title)",
+              status: "error",
+            },
+            toolOutput: {
+              ok: false,
+              error: "Incomplete habit title. Do NOT retry. Ask the user what exactly.",
+            },
+          };
+        }
+
+        const dupCheck = await findSemanticDuplicateWithJudge(
+          { name: title, type: habitType },
+          activeHabits,
+          "habit",
+          lang
+        );
+
+        if (dupCheck.relation === "conflict" && dupCheck.match) {
+          const existingHabit = dupCheck.match;
+          const existingName =
+            lang === "ar" ? existingHabit.nameAr : existingHabit.nameEn;
+          return {
+            action: {
+              id: actionId,
+              type: "create_habit",
+              labelAr: `تعارض في نوع العادة مع: ${existingName}`,
+              labelEn: `Habit type conflict with: ${existingName}`,
+              status: "error",
+            },
+            toolOutput: {
+              ok: false,
+              conflict: true,
+              relation: "conflict",
+              reason: dupCheck.reason,
+              existingHabit: {
+                id: existingHabit.id,
+                name: existingName,
+                type: existingHabit.type,
+              },
+            },
+          };
+        }
+
+        if (dupCheck.relation === "same" && dupCheck.match) {
+          const existingHabit = dupCheck.match;
+          const bilingualNew = await resolveCoachBilingualNames({
+            titleAr: rawTitleAr,
+            titleEn: rawTitleEn,
+            fallbackTitle: legacyTitle || title,
+            kind: "habit",
+            type: existingHabit.type,
+            lang,
+            timeoutMs: 4000,
+          });
+
+          const identicalAfterNorm = isSameHabitTitleAfterNormalization(
+            {
+              nameAr: bilingualNew.nameAr || rawTitleAr || legacyTitle,
+              nameEn: bilingualNew.nameEn || rawTitleEn || legacyTitle,
+            },
+            existingHabit
+          );
+
+          if (identicalAfterNorm) {
+            const existingName =
+              lang === "ar"
+                ? existingHabit.nameAr || existingHabit.nameEn
+                : existingHabit.nameEn || existingHabit.nameAr;
+            const rawSuggestedName =
+              dupCheck.suggestedDisplayName || existingName;
+            const resolvedSuggested = resolveHabitBilingualNamesSync(
+              rawSuggestedName,
+              {
+                type: existingHabit.type,
+                existing: {
+                  nameAr: existingHabit.nameAr,
+                  nameEn: existingHabit.nameEn,
+                },
+              }
+            );
+            const localizedSuggested =
+              (lang === "ar"
+                ? resolvedSuggested.nameAr
+                : resolvedSuggested.nameEn) || rawSuggestedName;
+            return {
+              action: {
+                id: actionId,
+                type: "create_habit",
+                labelAr: `العادة موجودة بالفعل: ${existingHabit.nameAr || existingHabit.nameEn}`,
+                labelEn: `Habit already exists: ${existingHabit.nameEn || existingHabit.nameAr}`,
+                detailAr:
+                  resolvedSuggested.nameAr &&
+                  resolvedSuggested.nameAr !== existingHabit.nameAr
+                    ? `الاسم الموحّد المقترح: «${resolvedSuggested.nameAr}»`
+                    : dupCheck.suggestedMessageAr ?? undefined,
+                detailEn:
+                  resolvedSuggested.nameEn &&
+                  resolvedSuggested.nameEn !== existingHabit.nameEn
+                    ? `Suggested unified name: "${resolvedSuggested.nameEn}"`
+                    : `Matched existing habit "${existingHabit.nameEn || existingHabit.nameAr}"`,
+                status: "success",
+              },
+              toolOutput: {
+                ok: true,
+                alreadyExists: true,
+                relation: "same",
+                keep_id: dupCheck.keepId || existingHabit.id,
+                suggested_display_name: localizedSuggested,
+                suggested_display_name_ar: resolvedSuggested.nameAr,
+                suggested_display_name_en: resolvedSuggested.nameEn,
+                suggested_message_ar: dupCheck.suggestedMessageAr,
+                habit: {
+                  id: existingHabit.id,
+                  name: existingName,
+                  type: existingHabit.type,
+                  streakDays: existingHabit.streakDays,
+                },
+              },
+            };
+          }
+
+          const oldDisplayName = await resolvePopupDisplayName({
+            nameAr: existingHabit.nameAr,
+            nameEn: existingHabit.nameEn,
+            lang,
+            kind: "habit",
+            type: existingHabit.type,
+            timeoutMs: 4000,
+          });
+          const newDisplayName = bilingualNew.popupName || title;
+          const renameCopy = buildCoachConfirmCopy({
+            kind: "rename_habit",
+            lang,
+            oldName: oldDisplayName,
+            newName: newDisplayName,
+          });
+          const confirmedRename = await requestConfirm({
+            kind: "rename_habit",
+            ...renameCopy,
+          });
+
+          if (!confirmedRename) {
+            return {
+              action: {
+                id: actionId,
+                type: "rename_habit",
+                labelAr: `تم الإبقاء على اسم العادة: ${oldDisplayName}`,
+                labelEn: `Kept existing habit name: ${oldDisplayName}`,
+                status: "cancelled",
+              },
+              toolOutput: {
+                ok: true,
+                alreadyExists: true,
+                renamed: false,
+                habit: {
+                  id: existingHabit.id,
+                  name: oldDisplayName,
+                  nameAr: existingHabit.nameAr,
+                  nameEn: existingHabit.nameEn,
+                  type: existingHabit.type,
+                  streakDays: existingHabit.streakDays,
+                },
+              },
+            };
+          }
+
+          const renamedHabit = applyHabitRename(existingHabit, bilingualNew);
+          setHabits((prev) =>
+            prev.map((h) => (h.id === existingHabit.id ? renamedHabit : h))
+          );
+          if (bilingualNew.translationPending) {
+            queueHabitTitleTranslation(
+              existingHabit.id,
+              bilingualNew.nameAr || bilingualNew.nameEn || title,
+              existingHabit.type
+            );
+          }
+
+          return {
+            action: {
+              id: actionId,
+              type: "rename_habit",
+              labelAr: "تم تغيير اسم العادة",
+              labelEn: "Habit renamed",
+              detailAr: `${existingHabit.nameAr || existingHabit.nameEn} ← ${renamedHabit.nameAr || renamedHabit.nameEn}`,
+              detailEn: `${existingHabit.nameEn || existingHabit.nameAr} → ${renamedHabit.nameEn || renamedHabit.nameAr}`,
+              status: "success",
+            },
+            toolOutput: {
+              ok: true,
+              renamed: true,
+              habit: {
+                id: renamedHabit.id,
+                name:
+                  lang === "ar"
+                    ? renamedHabit.nameAr || renamedHabit.nameEn
+                    : renamedHabit.nameEn || renamedHabit.nameAr,
+                nameAr: renamedHabit.nameAr,
+                nameEn: renamedHabit.nameEn,
+                type: renamedHabit.type,
+                streakDays: renamedHabit.streakDays,
+              },
+            },
+          };
+        }
+
+        const goalDays = frequency === "weekly" ? 12 : 21;
+        const bilingual = await resolveCoachBilingualNames({
+          titleAr: rawTitleAr,
+          titleEn: rawTitleEn,
+          fallbackTitle: legacyTitle || title,
+          kind: "habit",
+          type: habitType,
+          lang,
+          timeoutMs: 4000,
+        });
+        const popupName = bilingual.popupName || title;
+        const createCopy = buildCoachConfirmCopy({
+          kind: "create_habit",
+          lang,
+          name: popupName,
+        });
+        const confirmedCreate = await requestConfirm({
+          kind: "create_habit",
+          ...createCopy,
+        });
+        if (!confirmedCreate) {
+          return {
+            action: {
+              id: actionId,
+              type: "create_habit",
+              labelAr: `تم إلغاء إضافة العادة: ${bilingual.nameAr || popupName}`,
+              labelEn: `Cancelled adding habit: ${bilingual.nameEn || popupName}`,
+              status: "cancelled",
+            },
+            toolOutput: {
+              ok: false,
+              cancelledByUser: true,
+              message: USER_DECLINED_TOOL_MESSAGE,
+            },
+          };
+        }
+
+        const newHabit: Habit = {
+          id: `h-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          nameAr: bilingual.nameAr,
+          nameEn: bilingual.nameEn,
+          type: habitType,
+          category,
+          frequency,
+          streakDays: 0,
+          goalDays,
+          unitAr: "أيام",
+          unitEn: "days",
+          ...(bilingual.translationPending ? { translationPending: true } : {}),
+          checkIns: [],
+        };
+        setHabits((prev) => [...prev, newHabit]);
+        setHabitProofs((prev) => [
+          ...prev,
+          { habitId: newHabit.id, selected: false, status: "pending" },
+        ]);
+        setNotificationSettings((prev) => ({
+          ...prev,
+          reminders: [...prev.reminders, createDefaultReminderForHabit(newHabit)],
+        }));
+        if (bilingual.translationPending) {
+          queueHabitTitleTranslation(
+            newHabit.id,
+            bilingual.nameAr || bilingual.nameEn || title,
+            habitType
+          );
+        }
+
+        return {
+          action: {
+            id: actionId,
+            type: "create_habit",
+            labelAr: `تمت إضافة عادة جديدة: ${newHabit.nameAr || newHabit.nameEn}`,
+            labelEn: `Habit Created: ${newHabit.nameEn || newHabit.nameAr}`,
+            detailAr: frequency === "weekly" ? "أسبوعية" : "يومية",
+            detailEn: frequency === "weekly" ? "Weekly" : "Daily",
+            status: "success",
+          },
+          toolOutput: {
+            ok: true,
+            created: true,
+            habit: {
+              id: newHabit.id,
+              name:
+                lang === "ar"
+                  ? newHabit.nameAr || newHabit.nameEn
+                  : newHabit.nameEn || newHabit.nameAr,
+              type: habitType,
+              frequency,
+            },
+            ...(dupCheck.relation === "related" && dupCheck.match
+              ? {
+                  relatedHabit: {
+                    id: dupCheck.match.id,
+                    name:
+                      lang === "ar"
+                        ? dupCheck.match.nameAr || dupCheck.match.nameEn
+                        : dupCheck.match.nameEn || dupCheck.match.nameAr,
+                    reason: dupCheck.reason,
+                  },
+                  suggested_message_ar: dupCheck.suggestedMessageAr,
+                }
+              : {}),
+          },
+        };
+      }
+
+      if (name === "rename_habit") {
+        const query = String(args.habitName ?? args.oldName ?? "").trim();
+        const rawNewAr = String(args.new_title_ar ?? "").trim();
+        const rawNewEn = String(args.new_title_en ?? "").trim();
+        const rawNewFallback = String(args.newTitle ?? args.title ?? "").trim();
+        const newPrimary =
+          (lang === "ar" ? rawNewAr || rawNewEn : rawNewEn || rawNewAr) ||
+          rawNewFallback;
+        const cleanedNewPrimary =
+          sanitizeHabitDisplayTitle(newPrimary) || newPrimary;
+
+        if (!cleanedNewPrimary || isIncompleteHabitTitle(cleanedNewPrimary, "habit")) {
+          return {
+            action: {
+              id: actionId,
+              type: "rename_habit",
+              labelAr: "تعذر تغيير اسم العادة (الاسم الجديد ناقص)",
+              labelEn: "Could not rename habit (incomplete new title)",
+              status: "error",
+            },
+            toolOutput: {
+              ok: false,
+              error:
+                "Incomplete new habit title. Do NOT retry. Ask the user what new name they want.",
+            },
+          };
+        }
+
+        const habitMatch = findBestNamedItemMatch(query, activeHabits, (h) => [
+          h.nameAr,
+          h.nameEn,
+        ]);
+
+        if (habitMatch.ambiguous) {
+          const candNames = habitMatch.candidates
+            .map((h) => (lang === "ar" ? h.nameAr : h.nameEn))
+            .join(" / ");
+          return {
+            action: {
+              id: actionId,
+              type: "rename_habit",
+              labelAr: `يوجد أكثر من عادة مطابقة — حدد الاسم الكامل`,
+              labelEn: `Multiple matching habits found — specify full name`,
+              detailAr: candNames,
+              detailEn: candNames,
+              status: "not_found",
+            },
+            toolOutput: {
+              ok: false,
+              ambiguous: true,
+              candidates: habitMatch.candidates.map((h) =>
+                lang === "ar" ? h.nameAr : h.nameEn
+              ),
+            },
+          };
+        }
+
+        let matched = habitMatch.match;
+        if (!matched && query) {
+          const semanticFallback = findSemanticDuplicate(
+            { name: query },
+            activeHabits,
+            "habit"
+          );
+          if (semanticFallback.relation === "same" && semanticFallback.match) {
+            matched = semanticFallback.match;
+          }
+        }
+
+        if (!matched) {
+          return {
+            action: {
+              id: actionId,
+              type: "rename_habit",
+              labelAr: `لم يُعثر على عادة مطابقة: ${query}`,
+              labelEn: `Habit not found: ${query}`,
+              status: "not_found",
+            },
+            toolOutput: { ok: false, error: "Habit not found" },
+          };
+        }
+
+        const bilingualNew = await resolveCoachBilingualNames({
+          titleAr: rawNewAr,
+          titleEn: rawNewEn,
+          fallbackTitle: rawNewFallback || cleanedNewPrimary,
+          kind: "habit",
+          type: matched.type,
+          lang,
+          timeoutMs: 4000,
+        });
+        const oldDisplayName = await resolvePopupDisplayName({
+          nameAr: matched.nameAr,
+          nameEn: matched.nameEn,
+          lang,
+          kind: "habit",
+          type: matched.type,
+          timeoutMs: 4000,
+        });
+        const newDisplayName = bilingualNew.popupName || cleanedNewPrimary;
+        const renameCopy = buildCoachConfirmCopy({
+          kind: "rename_habit",
+          lang,
+          oldName: oldDisplayName,
+          newName: newDisplayName,
+        });
+        const confirmed = await requestConfirm({
+          kind: "rename_habit",
+          ...renameCopy,
+        });
+
+        if (!confirmed) {
+          return {
+            action: {
+              id: actionId,
+              type: "rename_habit",
+              labelAr: `تم إلغاء تغيير اسم العادة: ${oldDisplayName}`,
+              labelEn: `Cancelled renaming habit: ${oldDisplayName}`,
+              status: "cancelled",
+            },
+            toolOutput: {
+              ok: false,
+              cancelledByUser: true,
+              message: USER_DECLINED_TOOL_MESSAGE,
+            },
+          };
+        }
+
+        const renamedHabit = applyHabitRename(matched, bilingualNew);
+        setHabits((prev) =>
+          prev.map((h) => (h.id === matched.id ? renamedHabit : h))
+        );
+        if (bilingualNew.translationPending) {
+          queueHabitTitleTranslation(
+            matched.id,
+            bilingualNew.nameAr || bilingualNew.nameEn || cleanedNewPrimary,
+            matched.type
+          );
+        }
+
+        return {
+          action: {
+            id: actionId,
+            type: "rename_habit",
+            labelAr: "تم تغيير اسم العادة",
+            labelEn: "Habit renamed",
+            detailAr: `${matched.nameAr || matched.nameEn} ← ${renamedHabit.nameAr || renamedHabit.nameEn}`,
+            detailEn: `${matched.nameEn || matched.nameAr} → ${renamedHabit.nameEn || renamedHabit.nameAr}`,
+            status: "success",
+          },
+          toolOutput: {
+            ok: true,
+            renamed: true,
+            habit: {
+              id: renamedHabit.id,
+              name:
+                lang === "ar"
+                  ? renamedHabit.nameAr || renamedHabit.nameEn
+                  : renamedHabit.nameEn || renamedHabit.nameAr,
+              nameAr: renamedHabit.nameAr,
+              nameEn: renamedHabit.nameEn,
+              type: renamedHabit.type,
+              streakDays: renamedHabit.streakDays,
+            },
+          },
+        };
+      }
+
+      if (name === "propose_habit") {
+        const rawTitle = String(args.title ?? "").trim();
+        const title = sanitizeHabitDisplayTitle(rawTitle) || rawTitle;
+        const subject = String(args.subject ?? "").trim();
+        const rawCategory = String(args.category ?? "health").toLowerCase();
+        const category: HabitCategory =
+          rawCategory === "productivity" ||
+          rawCategory === "mind" ||
+          rawCategory === "social"
+            ? rawCategory
+            : "health";
+
+        if (!title) {
+          return {
+            action: {
+              id: actionId,
+              type: "propose_habit",
+              labelAr: "تعذر اقتراح العادة",
+              labelEn: "Could not propose habit",
+              status: "error",
+            },
+            toolOutput: { ok: false, proposed: false, error: "Missing title" },
+          };
+        }
+
+        const titleDup = findSemanticDuplicate(
+          { name: title, type: "quit" },
+          activeHabits,
+          "habit"
+        );
+        const subjectDup = subject
+          ? findSemanticDuplicate({ name: subject, type: "quit" }, activeHabits, "habit")
+          : null;
+        const existingMatch =
+          (titleDup.relation === "same" ? titleDup.match : null) ??
+          (subjectDup?.relation === "same" ? subjectDup.match : null);
+
+        if (existingMatch) {
+          const existingName =
+            lang === "ar" ? existingMatch.nameAr : existingMatch.nameEn;
+          return {
+            action: {
+              id: actionId,
+              type: "propose_habit",
+              labelAr: `العادة مسجلة بالفعل: ${existingMatch.nameAr}`,
+              labelEn: `Habit already tracked: ${existingMatch.nameEn}`,
+              status: "success",
+            },
+            toolOutput: {
+              ok: false,
+              proposed: false,
+              alreadyExists: true,
+              existingName,
+            },
+          };
+        }
+
+        const habitProposal: PendingHabitProposal = {
+          title,
+          type: "quit",
+          category,
+        };
+        return {
+          action: {
+            id: actionId,
+            type: "propose_habit",
+            labelAr: `اقتراح إضافة عادة: ${title}`,
+            labelEn: `Suggested habit: ${title}`,
+            status: "success",
+          },
+          toolOutput: {
+            ok: true,
+            proposed: true,
+            habitProposal,
+          },
+        };
+      }
+
+      if (name === "delete_habit") {
+        const query = String(args.habitName ?? args.title ?? "").trim();
+        const habitMatch = findBestNamedItemMatch(query, activeHabits, (h) => [
+          h.nameAr,
+          h.nameEn,
+        ]);
+
+        if (habitMatch.ambiguous) {
+          const candNames = habitMatch.candidates
+            .map((h) => (lang === "ar" ? h.nameAr : h.nameEn))
+            .join(" / ");
+          return {
+            action: {
+              id: actionId,
+              type: "delete_habit",
+              labelAr: `يوجد أكثر من عادة مطابقة — حدد الاسم الكامل`,
+              labelEn: `Multiple matching habits found — specify full name`,
+              detailAr: candNames,
+              detailEn: candNames,
+              status: "not_found",
+            },
+            toolOutput: {
+              ok: false,
+              ambiguous: true,
+              candidates: habitMatch.candidates.map((h) =>
+                lang === "ar" ? h.nameAr : h.nameEn
+              ),
+            },
+          };
+        }
+
+        const matched = habitMatch.match;
+        if (!matched) {
+          return {
+            action: {
+              id: actionId,
+              type: "delete_habit",
+              labelAr: `لم يُعثر على عادة مطابقة: ${query}`,
+              labelEn: `Habit not found: ${query}`,
+              status: "not_found",
+            },
+            toolOutput: { ok: false, error: "Habit not found" },
+          };
+        }
+
+        const popupName = await resolvePopupDisplayName({
+          nameAr: matched.nameAr,
+          nameEn: matched.nameEn,
+          lang,
+          kind: "habit",
+          type: matched.type,
+          timeoutMs: 4000,
+        });
+        const deleteCopy = buildCoachConfirmCopy({
+          kind: "delete_habit",
+          lang,
+          name: popupName,
+        });
+        const confirmed = await requestConfirm({
+          kind: "delete_habit",
+          ...deleteCopy,
+        });
+        if (!confirmed) {
+          return {
+            action: {
+              id: actionId,
+              type: "delete_habit",
+              labelAr: `تم إلغاء حذف العادة: ${popupName}`,
+              labelEn: `Cancelled deleting habit: ${popupName}`,
+              status: "cancelled",
+            },
+            toolOutput: {
+              ok: false,
+              cancelledByUser: true,
+              message: USER_DECLINED_TOOL_MESSAGE,
+            },
+          };
+        }
+
+        handleDeleteHabit(matched.id);
+        const deletedName =
+          (lang === "ar" ? matched.nameAr : matched.nameEn) || popupName;
+        return {
+          action: {
+            id: actionId,
+            type: "delete_habit",
+            labelAr: `تم حذف العادة: ${deletedName}`,
+            labelEn: `Habit Removed: ${deletedName}`,
+            status: "success",
+          },
+          toolOutput: {
+            ok: true,
+            deletedHabitId: matched.id,
+            name: deletedName,
+          },
+        };
+      }
+
+      if (name === "save_user_preference") {
+        const fact = String(args.fact ?? "").trim();
+        const rawCat = String(args.category ?? "preference").toLowerCase();
+        const category: CoachMemoryCategory =
+          rawCat === "trigger" ||
+          rawCat === "routine" ||
+          rawCat === "motivation" ||
+          rawCat === "goal"
+            ? rawCat
+            : "preference";
+        const rawImp = String(args.importance ?? "medium").toLowerCase();
+        const importance: CoachMemoryImportance =
+          rawImp === "high" || rawImp === "low" ? rawImp : "medium";
+
+        if (!fact) {
+          return {
+            action: {
+              id: actionId,
+              type: "save_user_preference",
+              labelAr: "تعذر حفظ المعلومة",
+              labelEn: "Could not save preference",
+              status: "error",
+            },
+            toolOutput: { ok: false, error: "Empty fact" },
+          };
+        }
+        saveCoachRagMemory(fact, category, importance);
+        setLearnedFacts((prev) => {
+          const next = prev.includes(fact) ? prev : [...prev, fact].slice(-12);
+          saveCoachMemoryFacts(next);
+          return next;
+        });
+        return {
+          action: {
+            id: actionId,
+            type: "save_user_preference",
+            labelAr: `تم حفظ تفضيلك في الذاكرة`,
+            labelEn: `Saved to Coach Memory`,
+            detailAr: fact,
+            detailEn: fact,
+            status: "success",
+          },
+          toolOutput: { ok: true, savedFact: fact, category, importance },
+        };
+      }
+
+      return {
+        action: {
+          id: actionId,
+          type: "save_user_preference",
+          labelAr: "إجراء غير معروف",
+          labelEn: "Unknown tool",
+          status: "error",
+        },
+        toolOutput: { ok: false, error: "Unknown tool" },
+      };
+    },
+    [
+      activeHabits,
+      habits,
+      handleDeleteHabit,
+      handleLogHabit,
+      lang,
+      queueHabitTitleTranslation,
+      queueTaskTitleTranslation,
+      requestConfirm,
+      tasks,
+    ]
+  );
+
+  const lastProactiveCheckInAtRef = useRef<number>(0);
+
+  const triggerProactiveFriendCheckIn = useCallback(
+    async (isManual = false) => {
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}-${String(now.getDate()).padStart(2, "0")}`;
+
+      const currentActiveHabits = habits.filter((h) => !h.archived);
+      const pendingHabits = currentActiveHabits.filter(
+        (h) =>
+          !h.checkIns.some(
+            (ci) =>
+              ci.outcome !== "relapsed" &&
+              (ci.dateKey === todayKey ||
+                (!ci.dateKey &&
+                  (ci.timestamp.startsWith("اليوم") ||
+                    ci.timestamp.toLowerCase().startsWith("today"))))
+          )
+      );
+
+      if (!isManual && pendingHabits.length === 0) return;
+
+      const hour = now.getHours();
+      const timeOfDay: CoachTimeOfDay =
+        hour >= 5 && hour < 12
+          ? "morning"
+          : hour < 17
+          ? "afternoon"
+          : hour < 22
+          ? "evening"
+          : "late_night";
+
+      const appSummary = {
+        userName,
+        userGender,
+        lang,
+        initialGoalNote,
+        userProfileText,
+        learnedFacts,
+        currentTime: now.toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        dayOfWeek: now.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US", {
+          weekday: "long",
+        }),
+        timeOfDay,
+        habits: currentActiveHabits.map((h) => ({
+          id: h.id,
+          name: lang === "ar" ? h.nameAr : h.nameEn,
+          type: h.type,
+          streakDays: h.streakDays,
+          goalDays: h.goalDays,
+          doneToday: !pendingHabits.some((p) => p.id === h.id),
+        })),
+        tasks: tasks.map((t) => ({
+          id: t.id,
+          title: lang === "ar" ? t.titleAr : t.titleEn,
+          completed: t.completed,
+          scheduledTime: t.scheduledTime,
+          priority: t.priority,
+        })),
+      };
+
+      const { reply } = await generateProactiveFriendCheckIn(
+        messages,
+        coachProfile,
+        appSummary
+      );
+
+      const timeLabel = now.toLocaleTimeString(
+        lang === "ar" ? "ar-EG" : "en-US",
+        { hour: "2-digit", minute: "2-digit" }
+      );
+
+      const coachMsg: ChatMessage = {
+        id: `proactive-${Date.now()}`,
+        role: "assistant",
+        content: reply,
+        timestamp: timeLabel,
+        isProactive: true,
+      };
+      setMessages((prev) => [...prev, coachMsg]);
+
+      const targetHabit = pendingHabits[0] ?? currentActiveHabits[0];
+      if (targetHabit) {
+        const friendNotif: SmartNotification = {
+          id: `friend-notif-${Date.now()}`,
+          habitId: targetHabit.id,
+          habitNameAr: targetHabit.nameAr,
+          habitNameEn: targetHabit.nameEn,
+          habitType: targetHabit.type,
+          peakPeriod: "evening",
+          scheduledTime: `${String(now.getHours()).padStart(2, "0")}:${String(
+            now.getMinutes()
+          ).padStart(2, "0")}`,
+          titleAr: `${coachProfile.name} يطمئن عليك`,
+          titleEn: `${coachProfile.name} checked in`,
+          bodyAr: reply,
+          bodyEn: reply,
+          triggeredAt: timeLabel,
+          read: false,
+          isProactiveFriend: true,
+          mutedInBedtime: bedtimeMutingActive,
+        };
+
+        setNotifications((prev) => [friendNotif, ...prev].slice(0, 30));
+        if (!bedtimeMutingActive) {
+          setActiveToast(friendNotif);
+          if (notificationSettings.soundEnabled) {
+            playGentleChime();
+          }
+        }
+      }
+
+      lastProactiveCheckInAtRef.current = Date.now();
+    },
+    [
+      bedtimeMutingActive,
+      coachProfile,
+      habits,
+      initialGoalNote,
+      lang,
+      learnedFacts,
+      messages,
+      notificationSettings.soundEnabled,
+      tasks,
+      userName,
+      userProfileText,
+    ]
+  );
+
+  // Automatic proactive check-in on main app entry + periodic idle check
+  useEffect(() => {
+    const isOnboarding =
+      screen === ScreenId.WELCOME ||
+      screen === ScreenId.AUTH ||
+      screen === ScreenId.PROFILING;
+    if (isOnboarding) return;
+
+    const FOUR_HOURS = 4 * 60 * 60 * 1000;
+    let entryTimer: number | undefined;
+    if (
+      lastProactiveCheckInAtRef.current === 0 &&
+      screen !== ScreenId.COACH &&
+      getGroqApiKey()
+    ) {
+      entryTimer = window.setTimeout(() => {
+        if (Date.now() - lastProactiveCheckInAtRef.current > FOUR_HOURS) {
+          void triggerProactiveFriendCheckIn(false).catch(() => {});
+        }
+      }, 2500);
+    }
+
+    const idleInterval = window.setInterval(() => {
+      if (
+        screen !== ScreenId.COACH &&
+        getGroqApiKey() &&
+        Date.now() - lastProactiveCheckInAtRef.current > FOUR_HOURS
+      ) {
+        void triggerProactiveFriendCheckIn(false).catch(() => {});
+      }
+    }, 10 * 60 * 1000);
+
+    return () => {
+      if (entryTimer !== undefined) window.clearTimeout(entryTimer);
+      window.clearInterval(idleInterval);
+    };
+  }, [screen, triggerProactiveFriendCheckIn]);
 
   const markNotificationRead = (notificationId: string) => {
     setNotifications((prev) =>
@@ -1625,7 +3579,6 @@ export default function App() {
   };
 
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
-  const activeHabits = habits.filter((h) => !h.archived);
 
   let screenView: React.ReactNode = null;
 
@@ -1635,6 +3588,8 @@ export default function App() {
       <WelcomeScreen
         lang={lang}
         theme={theme}
+        initialGoalNote={initialGoalNote}
+        onChangeInitialGoalNote={setInitialGoalNote}
         onToggleLang={toggleLang}
         onToggleTheme={toggleTheme}
         onStart={() => setScreen(ScreenId.AUTH)}
@@ -1642,53 +3597,66 @@ export default function App() {
     );
   } else if (screen === ScreenId.AUTH) {
     screenView = (
-      <AuthScreen
-        lang={lang}
-        theme={theme}
-        defaultFirstName={userFirstName}
-        defaultLastName={userLastName}
-        defaultEmail={userEmail}
-        onToggleLang={toggleLang}
-        onToggleTheme={toggleTheme}
-        onBack={() => setScreen(ScreenId.WELCOME)}
-        onAuthenticated={(first, last, email, avatarUrl, accessToken) => {
-          setUserFirstName(first);
-          setUserLastName(last);
-          setUserEmail(email);
-          if (avatarUrl !== undefined) {
-            setUserAvatar(avatarUrl);
-          }
-          if (accessToken) {
-            hydrateFromBackend(accessToken);
-          }
-          setScreen(ScreenId.PROFILING);
-        }}
-      />
+      <div key="auth-entry" className="ma3ak-screen-enter min-w-0 max-w-full">
+        <AuthScreen
+          lang={lang}
+          theme={theme}
+          defaultFirstName={userFirstName}
+          defaultLastName={userLastName}
+          defaultEmail={userEmail}
+          onToggleLang={toggleLang}
+          onToggleTheme={toggleTheme}
+          onBack={() => setScreen(ScreenId.WELCOME)}
+          onAuthenticated={(first, last, email, avatarUrl) => {
+            setUserFirstName(first);
+            setUserLastName(last);
+            setUserEmail(email);
+            if (avatarUrl !== undefined) {
+              setUserAvatar(avatarUrl);
+            }
+            setScreen(ScreenId.PROFILING);
+          }}
+        />
+      </div>
     );
   } else if (screen === ScreenId.PROFILING) {
     screenView = (
-      <ProfilingScreen
-        lang={lang}
-        theme={theme}
-        initialFirstName={userFirstName}
-        initialLastName={userLastName}
-        initialText={userProfileText}
-        onToggleLang={toggleLang}
-        onToggleTheme={toggleTheme}
-        onSaveAndContinue={(text, first, last) => {
-          setUserProfileText(text);
-          if (first.trim()) setUserFirstName(first.trim());
-          setUserLastName(last.trim());
-          setScreen(ScreenId.DASHBOARD);
-          setGuideOpen(true);
-          // Save immediately so profile changes persist after refresh
-          setTimeout(() => saveToBackendNow(), 0);
-        }}
-        onSkip={() => {
-          setScreen(ScreenId.DASHBOARD);
-          setGuideOpen(true);
-        }}
-      />
+      <div key="profiling-entry" className="ma3ak-screen-enter min-w-0 max-w-full">
+        <ProfilingScreen
+          lang={lang}
+          theme={theme}
+          initialFirstName={userFirstName}
+          initialLastName={userLastName}
+          initialText={userProfileText}
+          initialGoalNote={initialGoalNote}
+          onToggleLang={toggleLang}
+          onToggleTheme={toggleTheme}
+          onSaveAndContinue={(text, first, last) => {
+            setUserProfileText(text);
+            if (text.trim() && !initialGoalNote.trim()) {
+              setInitialGoalNote(text.trim());
+            }
+            if (first.trim()) setUserFirstName(first.trim());
+            setUserLastName(last.trim());
+            try {
+              localStorage.removeItem(GUIDE_SEEN_KEY);
+            } catch {
+              // Ignore storage errors
+            }
+            setScreen(ScreenId.DASHBOARD);
+            setGuideOpen(true);
+          }}
+          onSkip={() => {
+            try {
+              localStorage.removeItem(GUIDE_SEEN_KEY);
+            } catch {
+              // Ignore storage errors
+            }
+            setScreen(ScreenId.DASHBOARD);
+            setGuideOpen(true);
+          }}
+        />
+      </div>
     );
   } else {
     // Main Authenticated App Shell (Screens 4, 5, 6, 7 + Settings)
@@ -1698,37 +3666,87 @@ export default function App() {
         lang={lang}
         theme={theme}
         userName={userName}
+        userGender={userGender}
         userAvatar={userAvatar}
         habits={habits}
         bedtimeActive={bedtimeActive}
         activeScreen={screen}
         unreadNotificationsCount={unreadNotificationsCount}
-        onUpdateAvatar={(url) => { setUserAvatar(url); setTimeout(() => saveToBackendNow(), 0); }}
+        onUpdateAvatar={setUserAvatar}
         onOpenNotifications={() => setNotifCenterOpen(true)}
         onNavigate={setScreen}
         onToggleTheme={toggleTheme}
         onToggleBedtime={handleToggleBedtimeQuick}
         onToggleLang={toggleLang}
         onLogout={() => {
-          void signOutSupabase();
-          try {
-            localStorage.removeItem(PENDING_SAVE_KEY);
-          } catch {
-            // Ignore storage errors
-          }
-          backendTokenRef.current = null;
-          backendHydratedRef.current = false;
-          setBackendStatus("off");
-          // The photo belongs to the account that signed in, so it leaves with it.
-          setUserAvatar(null);
           setScreen(ScreenId.WELCOME);
         }}
       >
-        <div key={screen} className="min-w-0 max-w-full">
+        <div key={screen} className="ma3ak-screen-enter min-w-0 max-w-full">
+        {!savedDupBannerDismissed && savedDuplicatePairs.length > 0 && (() => {
+          const activePair = savedDuplicatePairs[0];
+          const getItemTitle = (item: Habit | TaskItem) =>
+            "nameAr" in item
+              ? lang === "ar"
+                ? item.nameAr
+                : item.nameEn
+              : lang === "ar"
+              ? item.titleAr
+              : item.titleEn;
+          const keepName = getItemTitle(activePair.keepItem);
+          const dropName = getItemTitle(activePair.dropItem);
+          const handleMergeSavedPair = () => {
+            if (activePair.kind === "habit") {
+              handleMergeHabit(activePair.keepItem.id, keepName);
+              handleDeleteHabit(activePair.dropItem.id);
+            } else {
+              handleMergeTask(activePair.keepItem.id, keepName);
+              handleDeleteTask(activePair.dropItem.id);
+            }
+            const remaining = savedDuplicatePairs.slice(1);
+            setSavedDuplicatePairs(remaining);
+            if (remaining.length === 0) {
+              setSavedDupBannerDismissed(true);
+            }
+          };
+
+          return (
+            <div
+              role="status"
+              data-testid="saved-duplicates-banner"
+              className="mb-4 rounded-2xl border border-amber-200/90 dark:border-amber-800/60 bg-amber-50/85 dark:bg-amber-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+            >
+              <div className="font-semibold text-amber-950 dark:text-amber-100 min-w-0">
+                {lang === "ar"
+                  ? `وجدنا عنصرين بنفس المعنى: «${keepName}» و«${dropName}»`
+                  : `We found two items with the same meaning: "${keepName}" and "${dropName}"`}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="merge-saved-duplicate-btn"
+                  onClick={handleMergeSavedPair}
+                  className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {lang === "ar" ? "دمج" : "Merge"}
+                </button>
+                <button
+                  type="button"
+                  data-testid="dismiss-saved-duplicate-btn"
+                  onClick={() => setSavedDupBannerDismissed(true)}
+                  className="min-h-[34px] px-3 py-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  {lang === "ar" ? "إغلاق" : "Dismiss"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
         {screen === ScreenId.DASHBOARD && (
           <DashboardScreen
             lang={lang}
             userName={userName}
+            userGender={userGender}
             userProfileText={userProfileText}
             habits={activeHabits}
             tasks={tasks}
@@ -1748,33 +3766,39 @@ export default function App() {
         )}
 
         {screen === ScreenId.HABITS && (
-          <HabitsScreen
+          <ScreenErrorBoundary
+            key={`habits-eb-${recoveryNonce}`}
             lang={lang}
-            habits={habits}
-            accountStartDate={accountCreatedAt}
-            lastLoggedHabit={lastLoggedHabit}
-            habitProofs={habitProofs}
-            reminders={notificationSettings.reminders}
-            globalRemindersEnabled={notificationSettings.globalEnabled}
-            preselectedHabitId={preselectedHabitId}
-            celebrationEvent={celebrationEvent}
-            onReplayCelebration={(habitId, percent) => {
-              setCelebrationEvent({ habitId, percent, key: Date.now() });
-              setTrophyConfettiKey((prev) => prev + 1);
-            }}
-            onClearCelebration={() => setCelebrationEvent(null)}
-            onClearPreselectedHabit={() => setPreselectedHabitId(null)}
-            onLogHabit={handleLogHabit}
-            onAddHabit={handleAddHabit}
-            onUpdateHabitMotivation={handleUpdateHabitMotivation}
-            onArchiveHabit={handleArchiveHabit}
-            onRestoreHabit={handleRestoreHabit}
-            onDeleteHabit={handleDeleteHabit}
-            onToggleHabitProofSelected={handleToggleHabitProofSelected}
-            onSelectAllHabitProofs={handleSelectAllHabitProofs}
-            onClearHabitProofSelection={handleClearHabitProofSelection}
-            onUpdateHabitProof={handleUpdateHabitProof}
-          />
+            onRecover={() => setRecoveryNonce((n) => n + 1)}
+          >
+            <HabitsScreen
+              lang={lang}
+              habits={habits}
+              habitProofs={habitProofs}
+              reminders={notificationSettings.reminders}
+              globalRemindersEnabled={notificationSettings.globalEnabled}
+              preselectedHabitId={preselectedHabitId}
+              celebrationEvent={celebrationEvent}
+              onReplayCelebration={(habitId, percent) => {
+                setCelebrationEvent({ habitId, percent, key: Date.now() });
+                setTrophyConfettiKey((prev) => prev + 1);
+              }}
+              onClearCelebration={() => setCelebrationEvent(null)}
+              onClearPreselectedHabit={() => setPreselectedHabitId(null)}
+              onLogHabit={handleLogHabit}
+              onAwardVisionStreakBonus={handleAwardVisionStreakBonus}
+              onAddHabit={handleAddHabit}
+              onMergeHabit={handleMergeHabit}
+              onUpdateHabitMotivation={handleUpdateHabitMotivation}
+              onArchiveHabit={handleArchiveHabit}
+              onRestoreHabit={handleRestoreHabit}
+              onDeleteHabit={handleDeleteHabit}
+              onToggleHabitProofSelected={handleToggleHabitProofSelected}
+              onSelectAllHabitProofs={handleSelectAllHabitProofs}
+              onClearHabitProofSelection={handleClearHabitProofSelection}
+              onUpdateHabitProof={handleUpdateHabitProof}
+            />
+          </ScreenErrorBoundary>
         )}
 
         {screen === ScreenId.TASKS && (
@@ -1785,6 +3809,8 @@ export default function App() {
             onRecordFocusMinutes={handleRecordFocusMinutes}
             onToggleTask={handleToggleTask}
             onAddTask={handleAddTask}
+            onMergeTask={handleMergeTask}
+            onUpdateTaskTime={handleUpdateTaskTime}
             onDeleteTask={handleDeleteTask}
             onAddSubTask={handleAddSubTask}
             onToggleSubTask={handleToggleSubTask}
@@ -1793,15 +3819,34 @@ export default function App() {
         )}
 
         {screen === ScreenId.COACH && (
-          <AICoachScreen
+          <ScreenErrorBoundary
+            key={`coach-eb-${recoveryNonce}`}
             lang={lang}
-            userName={userName}
-            userProfileText={userProfileText}
-            habits={activeHabits}
-            messages={messages}
-            onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
-            onEditMessage={handleEditMessage}
-          />
+            onRecover={() => setRecoveryNonce((n) => n + 1)}
+          >
+            <AICoachScreen
+              lang={lang}
+              userName={userName}
+              userGender={userGender}
+              initialGoalNote={initialGoalNote}
+              userProfileText={userProfileText}
+              habits={activeHabits}
+              tasks={tasks}
+              messages={messages}
+              coachProfile={coachProfile}
+              learnedFacts={learnedFacts}
+              onUpdateCoachProfile={handleUpdateCoachProfile}
+              onExecuteTool={handleExecuteCoachTool}
+              onSimulateProactiveCheckIn={() =>
+                triggerProactiveFriendCheckIn(true)
+              }
+              onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
+              onRespondHabitProposal={handleRespondHabitProposal}
+              onClearChat={handleClearChat}
+              onDeleteMessage={handleDeleteMessage}
+              onEditMessage={handleEditMessage}
+            />
+          </ScreenErrorBoundary>
         )}
 
         {screen === ScreenId.PROFILE && (
@@ -1810,6 +3855,7 @@ export default function App() {
             firstName={userFirstName}
             lastName={userLastName}
             userName={userName}
+            userGender={userGender}
             userAvatar={userAvatar}
             userProfileText={userProfileText}
             habits={habits}
@@ -1820,14 +3866,21 @@ export default function App() {
             newlyUnlockedTrophyId={newlyUnlockedTrophyId}
             unreadNotificationsCount={unreadNotificationsCount}
             onOpenNotifications={() => setNotifCenterOpen(true)}
-            onUpdateProfile={(first, last, reflection) => {
+            onUpdateProfile={(first, last, reflection, nextGender) => {
+              if (
+                first.trim() !== userFirstName.trim() ||
+                (nextGender && nextGender !== userGender)
+              ) {
+                clearShortTermSummary();
+              }
               setUserFirstName(first);
               setUserLastName(last);
               setUserProfileText(reflection);
-              // Save immediately so profile changes persist after refresh
-              setTimeout(() => saveToBackendNow(), 0);
+              if (nextGender) {
+                setUserGender(nextGender);
+              }
             }}
-            onUpdateAvatar={(url) => { setUserAvatar(url); setTimeout(() => saveToBackendNow(), 0); }}
+            onUpdateAvatar={setUserAvatar}
             onSaveReflection={handleSaveReflection}
             onDeleteReflection={handleDeleteReflection}
             onDismissNewTrophy={() => setNewlyUnlockedTrophyId(null)}
@@ -1849,7 +3902,7 @@ export default function App() {
             onUpdateNotificationSettings={setNotificationSettings}
             onUpdateBedtimeSettings={setBedtimeSettings}
             onTriggerTestReminder={fireReminderForHabit}
-            onSetTheme={handleSetTheme}
+            onSetTheme={setThemeWithFade}
             onToggleTheme={toggleTheme}
             onToggleLang={toggleLang}
             onReplayGuide={handleReplayGuide}
@@ -1863,6 +3916,7 @@ export default function App() {
         <SmartReminderToast
           lang={lang}
           notification={activeToast}
+          placement={screen === ScreenId.COACH ? "top" : "bottom"}
           onLogNow={handleNotificationLogNow}
           onSnooze={handleNotificationSnooze}
           onAskCoach={handleNotificationAskCoach}
@@ -1879,6 +3933,7 @@ export default function App() {
         notifications={notifications}
         onClose={() => setNotifCenterOpen(false)}
         onLogHabit={handleNotificationLogNow}
+        onAskCoach={handleNotificationAskCoach}
         onMarkAllRead={() =>
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
         }
@@ -1911,34 +3966,13 @@ export default function App() {
   return (
     <>
       {screenView}
-      {!isOnline && (
-        <div
-          className="fixed top-0 left-0 right-0 z-[90] bg-red-600 text-white text-center py-2 px-4 text-sm font-semibold shadow-lg"
-        >
-          ⚠️ لا يوجد اتصال بالإنترنت — العمل في وضع عدم الاتصال
-        </div>
-      )}
-      {backendStatus !== "off" && (
-        <div
-          data-testid="backend-status"
-          className={`fixed bottom-3 left-3 z-[70] rounded-full px-3 py-1 text-xs font-semibold shadow ${
-            backendStatus === "on"
-              ? "bg-emerald-600 text-white"
-              : backendStatus === "connecting"
-              ? "bg-amber-500 text-white"
-              : "bg-red-600 text-white"
-          }`}
-        >
-          {backendStatus === "on"
-            ? "متصل بالسيرفر"
-            : backendStatus === "connecting"
-            ? "جارٍ الاتصال…"
-            : "فشل الاتصال — أعد تسجيل الدخول"}
-        </div>
-      )}
-      {themePromptOpen && themePreference === null && (
-        <ThemeSetupDialog lang={lang} onChoose={handleChooseTheme} />
-      )}
+      <ConfirmDialog
+        open={Boolean(activeConfirm)}
+        lang={lang}
+        request={activeConfirm}
+        onConfirm={(taskTime) => handleConfirmAnswer(true, taskTime)}
+        onCancel={() => handleConfirmAnswer(false)}
+      />
       {themeCrossFade && (
         <div
           key={themeCrossFade.key}

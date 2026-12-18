@@ -9,11 +9,11 @@ import {
   PartyPopper,
   Quote,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { Habit, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { formatCheckInTime } from "../models/timezone";
 
 export const MILESTONE_THRESHOLDS = [25, 50, 75, 100] as const;
 
@@ -83,6 +83,7 @@ interface HabitDetailsModalProps {
   onUpdateMotivation?: (habitId: string, why: string) => void;
   onArchiveHabit?: (habitId: string) => void;
   onRestoreHabit?: (habitId: string) => void;
+  onDeleteHabit?: (habitId: string) => void;
   onLogNow: (habit: Habit) => void;
   onClose: () => void;
 }
@@ -95,6 +96,7 @@ export const HabitDetailsModal: React.FC<HabitDetailsModalProps> = ({
   onUpdateMotivation,
   onArchiveHabit,
   onRestoreHabit,
+  onDeleteHabit,
   onLogNow,
   onClose,
 }) => {
@@ -353,7 +355,7 @@ export const HabitDetailsModal: React.FC<HabitDetailsModalProps> = ({
                           ·
                         </span>{" "}
                         <span className="text-slate-500 dark:text-slate-400 font-normal tabular-nums">
-                          {formatCheckInTime(ci.timestamp, lang)}
+                          {ci.timestamp}
                         </span>
                       </div>
                       {ci.note && (
@@ -418,6 +420,20 @@ export const HabitDetailsModal: React.FC<HabitDetailsModalProps> = ({
                   </button>
                 )}
               </>
+            )}
+
+            {onDeleteHabit && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onDeleteHabit(habit.id);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-rose-200/80 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{t.habits.deleteHabitAction}</span>
+              </button>
             )}
           </div>
 

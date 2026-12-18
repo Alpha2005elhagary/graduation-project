@@ -308,6 +308,7 @@ const ATTACHMENT_VERBS = new Set<string>([
   "تصفح",
   "مشاهده",
   "لعب",
+  "مارسه",
   "drink",
   "drinking",
   "smoke",
@@ -326,7 +327,39 @@ const ATTACHMENT_VERBS = new Set<string>([
   "watching",
   "play",
   "playing",
+  "practice",
+  "practicing",
+  "doing",
 ]);
+
+// Filler / size / intensity words that do not change the subject. Stripped from
+// both sides of a comparison so "شرب كوب ماء" and "شرب كوب ماء كبير جداً" match.
+const FILLER_WORDS = new Set<string>([
+  "كبير",
+  "كبيره",
+  "صغير",
+  "صغيره",
+  "جدا",
+  "جداً",
+  "كتير",
+  "شوية",
+  "كويس",
+  "بارد",
+  "ساخن",
+  "big",
+  "large",
+  "small",
+  "very",
+  "lot",
+  "cold",
+  "hot",
+  "much",
+  "little",
+]);
+
+function removeFillerWords(tokens: string[]): string[] {
+  return tokens.filter((t) => !FILLER_WORDS.has(t));
+}
 
 interface CanonicalSubjectSpec {
   key: string;
@@ -1275,6 +1308,7 @@ export function parseHabitConcept(
 
   // Iteratively strip wrappers & frequency words at edges so e.g. "تحدي الإقلاع عن الشيشة يومياً" works
   tokens = removeFrequencyWords(tokens);
+  tokens = removeFillerWords(tokens);
 
   for (let pass = 0; pass < 3; pass++) {
     const reduceRes = stripLeadingPhrases(tokens, REDUCE_PHRASES);
@@ -1313,6 +1347,7 @@ export function parseHabitConcept(
   }
 
   tokens = removeFrequencyWords(tokens);
+  tokens = removeFillerWords(tokens);
 
   // Strip leading attachment verb ONLY when a clear noun follows it
   if (tokens.length >= 2 && ATTACHMENT_VERBS.has(tokens[0])) {
@@ -1434,6 +1469,8 @@ export function parseHabitConcept(
       }
     }
   }
+
+  qualifiers = removeFillerWords(qualifiers);
 
   // Resolve habit type according to Section 3
   let typeUsed: ResolvedHabitType = "unknown";
@@ -4373,7 +4410,7 @@ export async function findSemanticDuplicateWithJudge<
 
   const controller =
     typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timeoutMs = opts.timeoutMs ?? 4000;
+  const timeoutMs = opts.timeoutMs ?? 12000;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {

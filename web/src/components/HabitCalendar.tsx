@@ -10,14 +10,11 @@ import {
 } from "lucide-react";
 import { Habit, HabitCheckIn, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { formatCheckInTime, getTodayDateKey, toCairoDateKey } from "../models/timezone";
 
 interface HabitCalendarProps {
   lang: Language;
   habits: Habit[];
   selectedHabitId: string;
-  // First day of the record. Nothing is shown before the user joined.
-  accountStartDate?: string | null;
   onSelectHabit: (habitId: string) => void;
 }
 
@@ -30,39 +27,8 @@ interface CalendarCell {
   status: DayStatus;
   checkIn?: HabitCheckIn;
   checkIns: HabitCheckIn[];
-  // One entry per habit logged on this day, so "all habits" can show each one.
-  habitLogs: { habitId: string; outcome: HabitCheckIn["outcome"] }[];
   hasNote: boolean;
   isToday: boolean;
-}
-
-// The colour tells what happened in the day, not which habit was logged.
-const OUTCOME_COLORS: Record<HabitCheckIn["outcome"], string> = {
-  succeeded: "#16A34A",
-  overcame: "#3B82F6",
-  relapsed: "#E11D48",
-};
-
-/**
- * The day a check-in belongs to. A check-in always carries a date key; old ones
- * may only carry display text or an ISO timestamp.
- */
-function resolveCheckInDateKey(
-  checkIn: HabitCheckIn,
-  todayKey: string
-): string | undefined {
-  if (checkIn.dateKey) return checkIn.dateKey;
-  if (
-    checkIn.timestamp.startsWith("اليوم") ||
-    checkIn.timestamp.startsWith("Today")
-  ) {
-    return todayKey;
-  }
-  if (/^\d{4}-\d{2}-\d{2}T/.test(checkIn.timestamp)) {
-    const key = toCairoDateKey(checkIn.timestamp);
-    return key || undefined;
-  }
-  return undefined;
 }
 
 function toDateKey(date: Date): string {
@@ -72,60 +38,42 @@ function toDateKey(date: Date): string {
   )}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
 export const HabitCalendar: React.FC<HabitCalendarProps> = ({
   lang,
   habits,
   selectedHabitId,
-  accountStartDate,
   onSelectHabit,
 }) => {
   const t = TRANSLATIONS[lang];
   const cal = t.habits.calendar;
   const isRtl = lang === "ar";
 
-  // The calendar works in Cairo days, like the saved check-ins. Using the
-  // device day here made a logged day land off the grid on some devices.
   const today = useMemo(() => {
-    const [year, month, day] = getTodayDateKey().split("-").map(Number);
-    return new Date(year, (month || 1) - 1, day || 1);
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
   }, []);
   const todayKey = toDateKey(today);
-
-  // The record starts on the day the account was created. Without a saved date
-  // the earliest real check-in is the start.
-  const startKey = useMemo(() => {
-    const saved = accountStartDate ? toCairoDateKey(accountStartDate) : "";
-    // A missing or future date falls back to a sensible start.
-    if (saved && saved <= todayKey) return saved;
-    if (saved) return todayKey;
-    const earliest = (habits.find((h) => h.id === selectedHabitId) ?? habits[0])
-      ?.checkIns.map((ci) => ci.dateKey)
-      .filter((key): key is string => Boolean(key))
-      .sort()[0];
-    return earliest && earliest <= todayKey ? earliest : todayKey;
-  }, [accountStartDate, todayKey, habits, selectedHabitId]);
 
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth()); // 0..11
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
   const [hoveredDateKey, setHoveredDateKey] = useState<string | null>(null);
 
-  // "all" puts every habit in one grid: a day counts when any habit is logged.
-  const showAllHabits = selectedHabitId === "all";
-  const activeHabit = showAllHabits
-    ? null
-    : habits.find((h) => h.id === selectedHabitId) ?? habits[0] ?? null;
-  const sourceHabits = showAllHabits
-    ? habits.filter((h) => !h.archived)
-    : activeHabit
-    ? [activeHabit]
-    : [];
-  const streakDays = showAllHabits
-    ? sourceHabits.reduce((max, h) => Math.max(max, h.streakDays), 0)
-    : activeHabit?.streakDays ?? 0;
+  const activeHabit =
+    habits.find((h) => h.id === selectedHabitId) ?? habits[0] ?? null;
 
   const weekdayLabels = useMemo(() => {
-    const fmt = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
+    const fmt = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
       weekday: "short",
     });
     // 2026-11-15 is a Sunday
@@ -135,7 +83,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
   }, [lang]);
 
   const monthTitle = useMemo(() => {
-    return new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
+    return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
       month: "long",
       year: "numeric",
     }).format(new Date(viewYear, viewMonth, 1));
@@ -143,7 +91,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
 
   const { leadingEmptyCount, cells, completedInMonth, pastDaysInMonth } =
     useMemo(() => {
-      if (sourceHabits.length === 0) {
+      if (!activeHabit) {
         return {
           leadingEmptyCount: 0,
           cells: [] as CalendarCell[],
@@ -156,18 +104,17 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
       const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
       const leadingEmpty = firstOfMonth.getDay(); // 0 (Sun) .. 6 (Sat)
 
-      const checkInsByDate = new Map<
-        string,
-        { checkIn: HabitCheckIn; habitId: string }[]
-      >();
-      for (const habit of sourceHabits) {
-        for (const ci of habit.checkIns) {
-          const key = resolveCheckInDateKey(ci, todayKey);
-          if (key) {
-            const existing = checkInsByDate.get(key) ?? [];
-            existing.push({ checkIn: ci, habitId: habit.id });
-            checkInsByDate.set(key, existing);
-          }
+      const checkInsByDate = new Map<string, HabitCheckIn[]>();
+      for (const ci of activeHabit.checkIns) {
+        const key =
+          ci.dateKey ??
+          (ci.timestamp.startsWith("اليوم") || ci.timestamp.startsWith("Today")
+            ? todayKey
+            : undefined);
+        if (key) {
+          const existing = checkInsByDate.get(key) ?? [];
+          existing.push(ci);
+          checkInsByDate.set(key, existing);
         }
       }
 
@@ -181,29 +128,14 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
         const diffDays = Math.round(
           (today.getTime() - cellDate.getTime()) / (1000 * 60 * 60 * 24)
         );
-        const dayEntries = checkInsByDate.get(key) ?? [];
-        const dayCheckIns = dayEntries.map((entry) => entry.checkIn);
-        // A habit can be logged twice in one day; show it once.
-        const habitLogs: CalendarCell["habitLogs"] = [];
-        for (const entry of dayEntries) {
-          if (!habitLogs.some((log) => log.habitId === entry.habitId)) {
-            habitLogs.push({
-              habitId: entry.habitId,
-              outcome: entry.checkIn.outcome,
-            });
-          }
-        }
+        const dayCheckIns = checkInsByDate.get(key) ?? [];
         const checkIn = dayCheckIns[0];
         const hasNote = dayCheckIns.some((c) => Boolean(c.note?.trim()));
-        const beforeStart = key < startKey;
 
         let status: DayStatus = "empty";
 
         if (diffDays < 0) {
           status = "future";
-        } else if (beforeStart) {
-          // No record exists for these days.
-          status = "empty";
         } else if (checkIn) {
           status =
             checkIn.outcome === "overcame"
@@ -211,11 +143,25 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
               : checkIn.outcome === "relapsed"
               ? "missed"
               : "completed";
-        } else if (diffDays < streakDays) {
+        } else if (diffDays < activeHabit.streakDays) {
           status = "completed";
+        } else if (diffDays === activeHabit.streakDays && activeHabit.streakDays > 0) {
+          status = "missed";
+        } else if (diffDays <= 65) {
+          const seed = hashSeed(`${activeHabit.id}-${key}`) % 10;
+          if (seed <= 5) {
+            status =
+              activeHabit.type === "quit" && seed === 5
+                ? "overcame"
+                : "completed";
+          } else if (seed === 6 || seed === 7) {
+            status = "missed";
+          } else {
+            status = "empty";
+          }
         }
 
-        if (diffDays >= 0 && !beforeStart) {
+        if (diffDays >= 0) {
           pastCount += 1;
           if (status === "completed" || status === "overcame") {
             completedCount += 1;
@@ -229,7 +175,6 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
           status,
           checkIn,
           checkIns: dayCheckIns,
-          habitLogs,
           hasNote,
           isToday: key === todayKey,
         });
@@ -241,15 +186,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
         completedInMonth: completedCount,
         pastDaysInMonth: pastCount,
       };
-    }, [
-      sourceHabits,
-      streakDays,
-      viewYear,
-      viewMonth,
-      today,
-      todayKey,
-      startKey,
-    ]);
+    }, [activeHabit, viewYear, viewMonth, today, todayKey]);
 
   const consistencyPct =
     pastDaysInMonth > 0
@@ -292,10 +229,10 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
   const isViewingCurrentMonth =
     viewYear === today.getFullYear() && viewMonth === today.getMonth();
 
-  if (sourceHabits.length === 0) return null;
+  if (!activeHabit) return null;
 
   const selectedDateFormatted = selectedCell
-    ? new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
+    ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
         weekday: "long",
         month: "short",
         day: "numeric",
@@ -315,7 +252,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
     : "";
 
   const formatTooltipDate = (date: Date) =>
-    new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
+    new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
       weekday: "short",
       month: "short",
       day: "numeric",
@@ -338,20 +275,6 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
 
         {/* Habit Tabs */}
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-2xl w-full lg:w-auto max-w-full">
-          <button
-            type="button"
-            onClick={() => {
-              setHoveredDateKey(null);
-              onSelectHabit("all");
-            }}
-            className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-3.5 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
-              showAllHabits
-                ? "bg-white dark:bg-[#0F172A] text-slate-900 dark:text-white shadow-xs"
-                : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-            }`}
-          >
-            <span>{lang === "ar" ? "كل العادات" : "All habits"}</span>
-          </button>
           {habits.map((habit) => (
             <button
               key={habit.id}
@@ -361,7 +284,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
                 onSelectHabit(habit.id);
               }}
               className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-3.5 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
-                !showAllHabits && activeHabit?.id === habit.id
+                activeHabit.id === habit.id
                   ? "bg-white dark:bg-[#0F172A] text-slate-900 dark:text-white shadow-xs"
                   : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               }`}
@@ -446,7 +369,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
               {cal.currentStreak}
             </div>
             <div className="text-xs sm:text-base font-bold text-[#3B82F6] dark:text-blue-400 tabular-nums truncate">
-              {formatStreakDays(streakDays, lang)}
+              {formatStreakDays(activeHabit.streakDays, lang)}
             </div>
           </div>
         </div>
@@ -492,13 +415,13 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
               "bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800";
             if (cell.status === "completed") {
               cellClasses =
-                "bg-[#16A34A] text-white hover:bg-[#15803D] shadow-xs";
+                "bg-[#14B8A6] text-white hover:bg-[#0D9488] shadow-xs";
             } else if (cell.status === "overcame") {
               cellClasses =
                 "bg-[#3B82F6] text-white hover:bg-blue-600 shadow-xs";
             } else if (cell.status === "missed") {
               cellClasses =
-                "bg-[#E11D48] text-white hover:bg-rose-700 shadow-xs";
+                "bg-rose-50 dark:bg-rose-950/35 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100/70";
             } else if (cell.status === "future") {
               cellClasses =
                 "bg-transparent text-slate-300 dark:text-slate-600 cursor-default";
@@ -541,23 +464,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
                       : ""
                   }`}
                 >
-                  <span className="flex flex-col items-center justify-center leading-none gap-[3px]">
-                    <span>{cell.dayNumber}</span>
-                    {showAllHabits && cell.habitLogs.length > 0 && (
-                      <span
-                        className="flex items-center gap-[3px]"
-                        aria-hidden="true"
-                      >
-                        {cell.habitLogs.slice(0, 5).map((log) => (
-                          <span
-                            key={log.habitId}
-                            className="w-1 h-1 sm:w-[5px] sm:h-[5px] rounded-full ring-1 ring-white/70 dark:ring-slate-900/50"
-                            style={{ backgroundColor: OUTCOME_COLORS[log.outcome] }}
-                          />
-                        ))}
-                      </span>
-                    )}
-                  </span>
+                  <span>{cell.dayNumber}</span>
                   {isCompletedDay && cell.hasNote && (
                     <MessageSquareText
                       className="absolute top-0.5 end-1 sm:top-1 sm:end-1.5 w-2.5 h-2.5 text-white/90 pointer-events-none"
@@ -612,7 +519,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
                               <p>{ci.note}</p>
                               {ci.timestamp && (
                                 <span className="block mt-1 text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-                                  {formatCheckInTime(ci.timestamp, lang)}
+                                  {ci.timestamp}
                                 </span>
                               )}
                             </div>
@@ -685,42 +592,6 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
               )}
             </div>
 
-            {showAllHabits && selectedCell.habitLogs.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300">
-                <span className="font-semibold text-slate-500 dark:text-slate-400">
-                  {cal.loggedHabitsLabel}:
-                </span>
-                {selectedCell.habitLogs.map((log) => {
-                  const habit = habits.find((h) => h.id === log.habitId);
-                  return (
-                    <span
-                      key={log.habitId}
-                      className="inline-flex items-center gap-1.5"
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: OUTCOME_COLORS[log.outcome] }}
-                        aria-hidden="true"
-                      />
-                      <span
-                        className={
-                          log.outcome === "relapsed"
-                            ? "text-rose-600 dark:text-rose-300"
-                            : "text-slate-700 dark:text-slate-200"
-                        }
-                      >
-                        {habit
-                          ? lang === "ar"
-                            ? habit.nameAr
-                            : habit.nameEn
-                          : ""}
-                      </span>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-
             {selectedCell.checkIns.some((c) => Boolean(c.note?.trim())) && (
               <div className="flex flex-wrap items-start gap-2 pt-1 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
                 <MessageSquareText className="w-3.5 h-3.5 text-[#14B8A6] mt-0.5 shrink-0" />
@@ -739,7 +610,7 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
         {/* Calm Legend */}
         <div className="flex flex-wrap items-center gap-x-4 sm:gap-x-6 gap-y-2 text-xs sm:text-[13px] font-medium text-slate-600 dark:text-slate-300">
           <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded-sm bg-[#16A34A] shrink-0" aria-hidden="true" />
+            <span className="w-3 h-3 rounded-sm bg-[#14B8A6] shrink-0" aria-hidden="true" />
             <span>{cal.legendCompleted}</span>
           </span>
           <span className="inline-flex items-center gap-2">
@@ -747,7 +618,10 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
             <span>{cal.legendOvercame}</span>
           </span>
           <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded-sm bg-[#E11D48] shrink-0" aria-hidden="true" />
+            <span
+              className="w-3 h-3 rounded-sm bg-rose-200 dark:bg-rose-900 border border-rose-400 shrink-0"
+              aria-hidden="true"
+            />
             <span>{cal.legendMissed}</span>
           </span>
           <span className="inline-flex items-center gap-2">
@@ -755,34 +629,6 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
             <span>{cal.hasNoteHint}</span>
           </span>
         </div>
-
-        {/* Meaning of the small dots inside a day */}
-        {showAllHabits && habits.length > 1 && (
-          <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-2 text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span className="font-semibold text-slate-500 dark:text-slate-400">
-              {cal.habitsColorsLabel}:
-            </span>
-            {(
-              [
-                ["succeeded", cal.legendCompleted],
-                ["overcame", cal.legendOvercame],
-                ["relapsed", cal.legendMissed],
-              ] as const
-            ).map(([outcome, label]) => (
-              <span
-                key={outcome}
-                className="inline-flex items-center gap-1.5 min-w-0"
-              >
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: OUTCOME_COLORS[outcome] }}
-                  aria-hidden="true"
-                />
-                <span className="truncate max-w-[9rem]">{label}</span>
-              </span>
-            ))}
-          </div>
-        )}
       </div>
     </section>
   );

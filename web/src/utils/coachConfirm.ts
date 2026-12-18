@@ -14,7 +14,9 @@ export type CoachConfirmCopyKind =
   | "create_task"
   | "delete_task"
   | "rename_task"
-  | "update_task_time";
+  | "update_task_time"
+  | "already_exists_habit"
+  | "already_exists_task";
 
 export interface CoachConfirmCopy {
   message: string;
@@ -145,6 +147,26 @@ export function buildCoachConfirmCopy(params: {
             : `Do you want to change the task name from “${oldName}” to “${newName}”?`,
         confirmLabel,
         cancelLabel,
+        danger: false,
+      };
+    case "already_exists_habit":
+      return {
+        message:
+          lang === "ar"
+            ? `العادة «${targetName}» موجودة قبل كده.`
+            : `The habit “${targetName}” already exists.`,
+        confirmLabel: lang === "ar" ? "حسناً" : "OK",
+        cancelLabel: "",
+        danger: false,
+      };
+    case "already_exists_task":
+      return {
+        message:
+          lang === "ar"
+            ? `المهمة «${targetName}» موجودة قبل كده.`
+            : `The task “${targetName}” already exists.`,
+        confirmLabel: lang === "ar" ? "حسناً" : "OK",
+        cancelLabel: "",
         danger: false,
       };
     case "update_task_time":

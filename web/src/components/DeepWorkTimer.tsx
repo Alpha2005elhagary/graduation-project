@@ -12,13 +12,16 @@ import {
   RotateCcw,
   Settings2,
   Sparkles,
-  Target,
   Timer,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { Language, TaskItem } from "../types";
 import { TRANSLATIONS } from "../i18n";
+import {
+  clampFocusDurationMinutes,
+  getDurationLimitHint,
+} from "../utils/taskTime";
 
 export type FocusEngineMode = "pomodoro" | "timer";
 export type PomodoroPhase = "focus" | "break";
@@ -63,6 +66,7 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
     useState<PomodoroPhase | null>(null);
   const [timerSavedToast, setTimerSavedToast] = useState(false);
   const [durationPopoverOpen, setDurationPopoverOpen] = useState(false);
+  const [durationCapHint, setDurationCapHint] = useState(false);
 
   const wasRunningRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -157,9 +161,16 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
   useEffect(() => {
     if (!sessionRequest) return;
     ensureAudioContext();
+    const targetMinutes = activeTask
+      ? clampFocusDurationMinutes(
+          activeTask.durationMinutes,
+          pomodoroFocusMinutes
+        ).minutes
+      : pomodoroFocusMinutes;
     setEngineMode("pomodoro");
     setPomodoroPhase("focus");
-    setSecondsLeft(pomodoroFocusMinutes * 60);
+    setPomodoroFocusMinutes(targetMinutes);
+    setSecondsLeft(targetMinutes * 60);
     setJustFinishedPhase(null);
     setDurationPopoverOpen(false);
     wasRunningRef.current = true;
@@ -245,10 +256,11 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
   };
 
   const updateFocusMinutes = (rawMinutes: number) => {
-    const clamped = Math.max(5, Math.min(180, Math.round(rawMinutes)));
-    setPomodoroFocusMinutes(clamped);
+    const clamped = clampFocusDurationMinutes(rawMinutes, pomodoroFocusMinutes);
+    setPomodoroFocusMinutes(clamped.minutes);
+    setDurationCapHint(clamped.exceededMax);
     if (engineMode === "pomodoro" && pomodoroPhase === "focus" && !isRunning) {
-      setSecondsLeft(clamped * 60);
+      setSecondsLeft(clamped.minutes * 60);
       setJustFinishedPhase(null);
     }
   };
@@ -409,6 +421,32 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
         </button>
       </div>
 
+      {/* Active Task Live Badge (reads directly from prop, never copied) */}
+      {activeTask && (
+        <div
+          data-testid="deep-work-active-task"
+          className="w-full mb-3.5 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-[#2A374C] bg-slate-50/80 dark:bg-[#111A2B]/65 flex flex-wrap items-center justify-between gap-2 text-xs text-start"
+        >
+          <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+            {lang === "ar"
+              ? activeTask.titleAr || activeTask.titleEn
+              : activeTask.titleEn || activeTask.titleAr}
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F766E] dark:text-teal-300 tabular-nums shrink-0">
+            <Clock className="w-3.5 h-3.5" />
+            <span>
+              {activeTask.durationMinutes} {t.tasks.minutes}
+            </span>
+            {activeTask.scheduledTime && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{activeTask.scheduledTime}</span>
+              </>
+            )}
+          </span>
+        </div>
+      )}
+
       {/* Calm Phase Pill + Gear Popover for Duration Presets */}
       {engineMode === "pomodoro" && (
         <div
@@ -512,7 +550,6 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
                   <input
                     type="number"
                     min={5}
-                    max={180}
                     step={5}
                     disabled={isRunning}
                     value={pomodoroFocusMinutes}
@@ -524,7 +561,7 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
                   />
                   <button
                     type="button"
-                    disabled={isRunning || pomodoroFocusMinutes >= 180}
+                    disabled={isRunning}
                     onClick={() => updateFocusMinutes(pomodoroFocusMinutes + 5)}
                     aria-label="+5m"
                     className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-200 inline-flex items-center justify-center disabled:opacity-40 cursor-pointer"
@@ -537,6 +574,16 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
                   {t.tasks.scaledBreakHint}
                 </span>
               </div>
+
+              {durationCapHint && (
+                <div
+                  role="status"
+                  data-testid="timer-duration-cap-hint"
+                  className="text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                >
+                  {getDurationLimitHint(lang)}
+                </div>
+              )}
 
               {continuousFocusMinutes > 0 && (
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
@@ -560,7 +607,7 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
       {/* Large Glowing Circular Progress Ring */}
       <div
         data-testid="timer-glow-ring"
-        className="relative w-52 h-52 sm:w-64 sm:h-64 flex items-center justify-center my-1 sm:my-2"
+        className="relative w-52 h-52 sm:w-64 sm:h-64 flex items-center justify-center mt-1 mb-5 sm:mt-2 sm:mb-6"
       >
         <div
           aria-hidden="true"
@@ -611,19 +658,6 @@ export const DeepWorkTimer: React.FC<DeepWorkTimerProps> = ({
           </span>
         </div>
       </div>
-
-      {/* Active Task Name — visible while a Pomodoro or Stopwatch session runs */}
-      {isRunning && activeTask && (
-        <div
-          data-testid="timer-active-task"
-          className="w-full mb-4 rounded-2xl border border-teal-200/90 dark:border-teal-800/70 bg-teal-50/80 dark:bg-teal-950/35 px-4 py-2.5 flex items-center justify-center gap-2 min-w-0"
-        >
-          <Target className="w-3.5 h-3.5 text-[#14B8A6] shrink-0" />
-          <span className="text-xs sm:text-sm font-semibold text-[#0F766E] dark:text-teal-200 text-center break-words min-w-0">
-            {lang === "ar" ? activeTask.titleAr : activeTask.titleEn}
-          </span>
-        </div>
-      )}
 
       {/* Timer Saved Notice */}
       {timerSavedToast && (

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,11 +7,6 @@ import {
   Compass,
   Edit3,
   Flame,
-  ListPlus,
-  Minus,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Undo2,
@@ -25,20 +20,28 @@ import {
   Language,
   ScreenId,
   TaskItem,
+  UserGenderPreference,
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
+import { formatGreetingRecipient } from "../utils/nameTitleModel";
 import { Mindfulness } from "./Mindfulness";
-import { getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "../models/timezone";
+import {
+  DEFAULT_TASK_DURATION_MINUTES,
+  clampTaskDurationMinutes,
+  getDurationLimitHint,
+  normalizeTaskScheduledTime,
+} from "../utils/taskTime";
 
 interface DashboardScreenProps {
   lang: Language;
   userName: string;
+  userGender?: UserGenderPreference;
   userProfileText: string;
   habits: Habit[];
   tasks: TaskItem[];
-  insight: AIInsight;
-  isRefreshingInsight: boolean;
-  onRefreshInsight: () => void;
+  insight?: AIInsight;
+  isRefreshingInsight?: boolean;
+  onRefreshInsight?: () => void;
   onUpdateProfileText: (nextText: string) => void;
   onLogHabit: (
     habitId: string,
@@ -49,19 +52,23 @@ interface DashboardScreenProps {
   ) => void;
   onUndoHabitToday: (habitId: string) => void;
   onToggleTask: (id: string) => void;
-  onUpdateTaskTime: (
+  onUpdateTaskTime?: (
     taskId: string,
     durationMinutes: number,
     scheduledTime?: string
   ) => void;
-  onAddSubTask: (taskId: string, title: string) => void;
-  onToggleSubTask: (taskId: string, subTaskId: string) => void;
-  onDeleteSubTask: (taskId: string, subTaskId: string) => void;
+  onAddSubTask?: (taskId: string, title: string) => void;
+  onToggleSubTask?: (taskId: string, subTaskId: string) => void;
+  onDeleteSubTask?: (taskId: string, subTaskId: string) => void;
   onNavigate: (screen: ScreenId) => void;
 }
 
-function getTodayDateKey(timeZone?: string): string {
-  return getTodayDateKeyTZ(timeZone);
+function getTodayDateKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 function isHabitCompletedToday(habit: Habit, todayKey: string): boolean {
@@ -78,39 +85,30 @@ function isHabitCompletedToday(habit: Habit, todayKey: string): boolean {
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   lang,
   userName,
+  userGender,
   userProfileText,
   habits,
   tasks,
-  insight,
-  isRefreshingInsight,
-  onRefreshInsight,
   onUpdateProfileText,
   onLogHabit,
   onUndoHabitToday,
   onToggleTask,
   onUpdateTaskTime,
-  onAddSubTask,
-  onToggleSubTask,
-  onDeleteSubTask,
   onNavigate,
 }) => {
   const t = TRANSLATIONS[lang];
   const isRtl = lang === "ar";
-  const timeZone = useTimeZone();
 
-  const [openSubTaskFormId, setOpenSubTaskFormId] = useState<string | null>(
-    null
-  );
-  const [editingTimeTaskId, setEditingTimeTaskId] = useState<string | null>(
-    null
-  );
-  const [subTaskInputs, setSubTaskInputs] = useState<Record<string, string>>(
-    {}
-  );
   const [breathingModalOpen, setBreathingModalOpen] = useState(false);
   const [breathingStartKey, setBreathingStartKey] = useState(0);
   const [editingWhyStarted, setEditingWhyStarted] = useState(false);
   const [whyStartedDraft, setWhyStartedDraft] = useState(userProfileText);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTimeDraft, setEditTimeDraft] = useState("");
+  const [editDurationDraft, setEditDurationDraft] = useState<string>(
+    String(DEFAULT_TASK_DURATION_MINUTES)
+  );
+  const [editDurationCapHint, setEditDurationCapHint] = useState(false);
 
   const fallbackHabitWhy = useMemo(
     () => habits.find((h) => h.motivationWhy?.trim())?.motivationWhy?.trim() ?? "",
@@ -118,7 +116,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
   const displayedWhyStarted = userProfileText.trim() || fallbackHabitWhy;
 
-  const todayKey = getTodayDateKey(timeZone);
+  const todayKey = getTodayDateKey();
 
   const completedHabitsToday = useMemo(
     () => habits.filter((h) => isHabitCompletedToday(h, todayKey)).length,
@@ -128,24 +126,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const habitCompletionRatio =
     habits.length > 0 ? completedHabitsToday / habits.length : 0;
 
-  // Dynamic time-of-day warm greeting. The clock ticks every minute so a page
-  // left open in the morning greets the evening correctly.
-  const [clock, setClock] = useState(() => new Date());
-  useEffect(() => {
-    const id = window.setInterval(() => setClock(new Date()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const currentHour = getCurrentHour(timeZone, clock);
+  // Dynamic time-of-day warm greeting
+  const currentHour = new Date().getHours();
   const dynamicGreeting =
-    currentHour >= 5 && currentHour < 12
+    currentHour < 12
       ? t.dashboard.greetingMorning
-      : currentHour >= 12 && currentHour < 17
+      : currentHour < 17
       ? t.dashboard.greetingAfternoon
       : t.dashboard.greetingEvening;
 
-  // Keep tasks in their original order
-  const orderedTasks = tasks;
+  // Prioritize incomplete (urgent) tasks first for immediate clarity
+  const orderedTasks = useMemo(
+    () => [...tasks].sort((a, b) => Number(a.completed) - Number(b.completed)),
+    [tasks]
+  );
 
   const incompleteCount = useMemo(
     () => tasks.filter((item) => !item.completed).length,
@@ -153,7 +147,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
 
   const todayFormatted = new Intl.DateTimeFormat(
-    lang === "ar" ? "ar" : "en-US",
+    lang === "ar" ? "ar-EG" : "en-US",
     {
       weekday: "long",
       month: "long",
@@ -170,7 +164,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     onLogHabit(habit.id, "succeeded", 8, 2, "");
   };
 
-  const isHighRisk = insight.riskPercent >= 60;
+  const greetingRecipient = useMemo(
+    () => formatGreetingRecipient(userName, lang, userGender),
+    [lang, userGender, userName]
+  );
 
   return (
     <div className="space-y-6 sm:space-y-8 max-w-4xl w-full min-w-0">
@@ -181,7 +178,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             {todayFormatted}
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance break-words">
-            {dynamicGreeting} {userName} 👋
+            {(() => {
+              const baseGreeting = dynamicGreeting.replace(/[،,]\s*$/, "");
+              return greetingRecipient
+                ? `${baseGreeting}${lang === "ar" ? "، " : ", "}${greetingRecipient}`
+                : baseGreeting;
+            })()}{" "}
+            <span className="inline-block" aria-hidden="true">
+              👋
+            </span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {t.dashboard.todaySummary}
@@ -328,29 +333,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
       </section>
 
-      {/* Smart Alert (التنبيه الواعي) Card */}
+      {/* Calm & Mindful Breathing Card (التنبيه الواعي — تمارين الهدوء والتنفس الواعي فقط) */}
       <section
         aria-label={t.dashboard.smartAlertTitle}
         data-testid="smart-alert-card"
-        className={`rounded-2xl border p-4 sm:p-6 shadow-[0_4px_20px_rgba(15,23,42,0.03)] transition-colors min-w-0 ${
-          isHighRisk
-            ? "bg-white dark:bg-[#182235] border-amber-300/90 dark:border-amber-700/60"
-            : "bg-white dark:bg-[#182235] border-teal-200 dark:border-teal-800/60"
-        }`}
+        className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-white dark:bg-[#182235] p-4 sm:p-6 shadow-[0_4px_20px_rgba(15,23,42,0.03)] transition-colors min-w-0"
       >
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3 sm:gap-3.5 min-w-0 flex-1">
-            <div
-              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl border flex items-center justify-center shrink-0 ${
-                isHighRisk
-                  ? "bg-amber-50 dark:bg-amber-950/45 border-amber-200 dark:border-amber-800/60 text-amber-600 dark:text-amber-300"
-                  : "bg-teal-50 dark:bg-teal-950/45 border-teal-200 dark:border-teal-800/60 text-[#14B8A6]"
-              }`}
-            >
-              <ShieldAlert className="w-5 h-5" />
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50 dark:bg-teal-950/45 text-[#14B8A6] flex items-center justify-center shrink-0">
+              <Wind className="w-5 h-5" />
             </div>
 
-            <div className="space-y-2 min-w-0 flex-1">
+            <div className="space-y-1.5 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-[#0F766E] dark:text-teal-300">
                   {t.dashboard.smartAlertTitle}
@@ -358,47 +353,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                   ·
                 </span>
-                <span
-                  className={`text-xs font-bold tabular-nums px-2.5 py-0.5 rounded-lg border ${
-                    isHighRisk
-                      ? "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300"
-                      : "bg-teal-50 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800/60 text-[#0F766E] dark:text-teal-300"
-                  }`}
-                >
-                  {insight.riskPercent}%
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {t.dashboard.mindfulness.phaseInhaleShort} · {t.dashboard.mindfulness.phaseHoldShort} · {t.dashboard.mindfulness.phaseExhaleShort}
                 </span>
               </div>
 
               <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                {lang === "ar" ? insight.headlineAr : insight.headlineEn}
+                {t.dashboard.mindfulness.title}
               </h2>
 
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {lang === "ar"
-                  ? insight.recommendationAr
-                  : insight.recommendationEn}
+                {t.dashboard.mindfulness.subtitle}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onRefreshInsight}
-            disabled={isRefreshingInsight}
-            aria-label={t.dashboard.refreshInsight}
-            title={t.dashboard.refreshInsight}
-            className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#2E3D54] bg-slate-50/80 dark:bg-[#111A2B]/65 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] hover:text-[#0F766E] dark:hover:text-teal-300 inline-flex items-center gap-1.5 self-start shrink-0 transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${
-                isRefreshingInsight ? "animate-spin" : ""
-              }`}
-            />
-            <span>{t.dashboard.refreshInsight}</span>
-          </button>
-        </div>
-
-        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-[#2E3D54]/80 flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -406,12 +375,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               setBreathingModalOpen(true);
             }}
             data-testid="smart-alert-breathing-btn"
-            className="min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-initial justify-center px-4 py-2 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto justify-center px-5 py-2.5 rounded-2xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Wind className="w-4 h-4 shrink-0" />
             <span>{t.dashboard.startExercise}</span>
           </button>
-
         </div>
       </section>
 
@@ -474,7 +442,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   data-testid={`dashboard-habit-row-${habit.id}`}
                   className={`bg-white dark:bg-[#182235] rounded-2xl border shadow-[0_4px_20px_rgba(15,23,42,0.03)] px-4 sm:px-5 py-4 sm:py-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4 transition-colors min-w-0 ${
                     doneToday
-                      ? "border-teal-200/90 dark:border-teal-800/60 bg-teal-50/35 dark:bg-[#182235]/90"
+                      ? "border-teal-300/90 dark:border-teal-700/70"
                       : "border-slate-200 dark:border-[#2E3D54] hover:bg-slate-50/80 dark:hover:bg-[#1D2A40] hover:border-slate-300 dark:hover:border-slate-600"
                   }`}
                 >
@@ -552,7 +520,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         )}
       </section>
 
-      {/* Urgent Tasks List with Time Adjustment */}
+      {/* Urgent Tasks List — Clean Original Layout & Behavior */}
       <section aria-label={t.dashboard.urgentTasksTitle} className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -586,26 +554,17 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             {t.tasks.emptyTasks}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2E3D54] shadow-[0_4px_20px_rgba(15,23,42,0.03)] divide-y divide-slate-100 dark:divide-[#2A374C] overflow-hidden min-w-0">
             {orderedTasks.map((task) => {
-              const subTasks = task.subTasks ?? [];
-              const completedSubCount = subTasks.filter(
-                (s) => s.completed
-              ).length;
-              const isAddingSub = openSubTaskFormId === task.id;
-              const isEditingTime = editingTimeTaskId === task.id;
-
+              const isEditingTime = editingTaskId === task.id;
               return (
-                <div
-                  key={task.id}
-                  data-testid={`dashboard-task-card-${task.id}`}
-                  className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200 dark:border-[#2E3D54] shadow-[0_4px_20px_rgba(15,23,42,0.03)] px-4 sm:px-5 py-4 space-y-3 hover:bg-slate-50/75 dark:hover:bg-[#1D2A40] hover:border-slate-300 dark:hover:border-slate-600 transition-colors min-w-0"
-                >
-                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                <div key={task.id} className="min-w-0">
+                  <div className="w-full px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 hover:bg-slate-50/80 dark:hover:bg-[#1D2A40]/70 transition-colors min-w-0 min-h-[52px]">
                     <button
                       type="button"
                       onClick={() => onToggleTask(task.id)}
-                      className="flex items-center gap-3 sm:gap-3.5 flex-1 min-w-0 basis-full sm:basis-auto text-start cursor-pointer min-h-[44px]"
+                      data-testid={`dashboard-task-card-${task.id}`}
+                      className="flex items-center gap-3 sm:gap-3.5 flex-1 min-w-0 text-start cursor-pointer"
                     >
                       <span
                         className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
@@ -619,286 +578,167 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         )}
                       </span>
 
-                      <div className="min-w-0 flex-1">
-                        <span
-                          className={`block text-sm sm:text-base font-semibold break-words ${
-                            task.completed
-                              ? "line-through decoration-slate-400/80 dark:decoration-slate-400/70 text-slate-500 dark:text-slate-300/80"
-                              : "text-slate-800 dark:text-slate-100"
-                          }`}
-                        >
-                          {lang === "ar" ? task.titleAr : task.titleEn}
-                        </span>
-                        {subTasks.length > 0 && (
-                          <span className="block text-[11px] font-semibold text-[#0F766E] dark:text-teal-300 tabular-nums mt-0.5">
-                            {completedSubCount}/{subTasks.length}
-                          </span>
-                        )}
-                      </div>
+                      <span
+                        className={`text-sm sm:text-base font-semibold break-words min-w-0 ${
+                          task.completed
+                            ? "line-through decoration-slate-400/80 dark:decoration-slate-400/70 text-slate-500 dark:text-slate-300/80"
+                            : "text-slate-800 dark:text-slate-100"
+                        }`}
+                      >
+                        {lang === "ar"
+                          ? task.titleAr || task.titleEn
+                          : task.titleEn || task.titleAr}
+                      </span>
                     </button>
 
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap w-full sm:w-auto justify-end">
+                    {onUpdateTaskTime ? (
                       <button
                         type="button"
-                        onClick={() =>
-                          setOpenSubTaskFormId(isAddingSub ? null : task.id)
-                        }
-                        title={t.tasks.addSubTaskBtn}
-                        className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                          isAddingSub
-                            ? "border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-[#3B82F6] dark:text-blue-300"
-                            : "border-slate-200 dark:border-[#2E3D54] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        }`}
-                      >
-                        <ListPlus className="w-4 h-4" />
-                        <span>{t.tasks.addSubTaskBtn}</span>
-                      </button>
-
-                      {/* Time Adjuster Trigger */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingTimeTaskId(isEditingTime ? null : task.id)
-                        }
-                        data-testid={`task-time-btn-${task.id}`}
-                        aria-expanded={isEditingTime}
+                        onClick={() => {
+                          if (isEditingTime) {
+                            setEditingTaskId(null);
+                            return;
+                          }
+                          setEditingTaskId(task.id);
+                          setEditTimeDraft(task.scheduledTime ?? "");
+                          const dur = clampTaskDurationMinutes(
+                            task.durationMinutes,
+                            DEFAULT_TASK_DURATION_MINUTES
+                          );
+                          setEditDurationDraft(String(dur.minutes));
+                          setEditDurationCapHint(dur.exceededMax);
+                        }}
+                        data-testid={`dashboard-task-time-${task.id}`}
+                        aria-label={t.tasks.adjustTimeBtn}
                         title={t.tasks.adjustTimeBtn}
-                        className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold tabular-nums inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          isEditingTime
-                            ? "border-[#14B8A6] bg-teal-50 dark:bg-teal-950/40 text-[#0F766E] dark:text-teal-300"
-                            : "border-slate-200 dark:border-[#2E3D54] bg-slate-50/80 dark:bg-[#111A2B]/65 text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] hover:text-[#0F766E] dark:hover:text-teal-300"
-                        }`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200/70 dark:border-[#2A374C] hover:border-[#14B8A6]/60 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-[#0F766E] dark:hover:text-teal-300 tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                       >
-                        <Clock className="w-3.5 h-3.5 text-[#14B8A6] shrink-0" />
+                        <Clock className="w-3.5 h-3.5 text-[#14B8A6]" />
                         <span>
                           {task.durationMinutes} {t.tasks.minutes}
                         </span>
                         {task.scheduledTime && (
                           <>
-                            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                              ·
-                            </span>
-                            <span className="text-[#3B82F6] dark:text-blue-300">
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#0F766E] dark:text-teal-300">
                               {task.scheduledTime}
                             </span>
                           </>
                         )}
                       </button>
-                    </div>
+                    ) : (
+                      <span
+                        data-testid={`dashboard-task-time-${task.id}`}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-[#14B8A6]" />
+                        <span>
+                          {task.durationMinutes} {t.tasks.minutes}
+                        </span>
+                        {task.scheduledTime && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#0F766E] dark:text-teal-300">
+                              {task.scheduledTime}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    )}
                   </div>
 
-                  {/* Inline Time & Duration Adjuster */}
-                  {isEditingTime && (
-                    <div
-                      data-testid={`task-time-editor-${task.id}`}
-                      className="rounded-xl border border-teal-200/80 dark:border-teal-800/60 bg-slate-50/90 dark:bg-[#111A2B]/75 px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3 min-w-0"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                          {t.tasks.durationLabel}:
-                        </span>
-
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateTaskTime(
-                                task.id,
-                                Math.max(5, task.durationMinutes - 5),
-                                task.scheduledTime
-                              )
-                            }
-                            data-testid={`task-time-minus-${task.id}`}
-                            aria-label="-5"
-                            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#2E3D54] bg-white dark:bg-[#182235] text-slate-700 dark:text-slate-200 hover:border-[#14B8A6] inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-
-                          <input
-                            type="number"
-                            min={1}
-                            max={240}
-                            value={task.durationMinutes}
-                            onChange={(e) => {
-                              const val = Math.max(
-                                1,
-                                Math.min(240, Number(e.target.value) || 1)
-                              );
-                              onUpdateTaskTime(
-                                task.id,
-                                val,
-                                task.scheduledTime
-                              );
-                            }}
-                            data-testid={`task-duration-input-${task.id}`}
-                            className="w-16 h-8 px-2 rounded-lg border border-slate-200 dark:border-[#2E3D54] bg-white dark:bg-[#182235] text-center text-xs font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500/30"
-                          />
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateTaskTime(
-                                task.id,
-                                Math.min(240, task.durationMinutes + 5),
-                                task.scheduledTime
-                              )
-                            }
-                            data-testid={`task-time-plus-${task.id}`}
-                            aria-label="+5"
-                            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#2E3D54] bg-white dark:bg-[#182235] text-slate-700 dark:text-slate-200 hover:border-[#14B8A6] inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        <div className="inline-flex items-center gap-1">
-                          {[10, 15, 25, 45].map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              onClick={() =>
-                                onUpdateTaskTime(
-                                  task.id,
-                                  preset,
-                                  task.scheduledTime
-                                )
-                              }
-                              className={`h-8 px-2.5 rounded-lg text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
-                                task.durationMinutes === preset
-                                  ? "bg-[#14B8A6] text-white"
-                                  : "bg-white dark:bg-[#182235] border border-slate-200 dark:border-[#2E3D54] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6]"
-                              }`}
-                            >
-                              {preset}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 max-w-full">
-                        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2E3D54] bg-white dark:bg-[#182235] text-xs font-semibold text-slate-600 dark:text-slate-300 max-w-full">
-                          <span>{t.tasks.scheduledTimeLabel}:</span>
-                          <input
-                            type="time"
-                            value={task.scheduledTime ?? ""}
-                            onChange={(e) =>
-                              onUpdateTaskTime(
-                                task.id,
-                                task.durationMinutes,
-                                e.target.value || undefined
-                              )
-                            }
-                            data-testid={`task-clock-input-${task.id}`}
-                            className="bg-transparent text-xs font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none cursor-pointer min-w-0"
-                          />
-                        </label>
-
-                        {task.scheduledTime && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateTaskTime(
-                                task.id,
-                                task.durationMinutes,
-                                undefined
-                              )
-                            }
-                            aria-label={t.tasks.clearTimeBtn}
-                            title={t.tasks.clearTimeBtn}
-                            className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Indented Sub-Tasks List */}
-                  {subTasks.length > 0 && (
-                    <ul className="ps-3 sm:ps-9 space-y-1.5">
-                      {subTasks.map((sub) => (
-                        <li
-                          key={sub.id}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/90 dark:bg-[#111A2B]/65 px-3 sm:px-3.5 py-2 border border-slate-200 dark:border-[#2E3D54] min-w-0"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onToggleSubTask(task.id, sub.id)}
-                            className="flex items-center gap-2.5 flex-1 min-w-0 text-start cursor-pointer min-h-[36px] sm:min-h-[28px]"
-                          >
-                            <span
-                              className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                                sub.completed
-                                  ? "bg-[#14B8A6] border-[#14B8A6] text-white"
-                                  : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
-                              }`}
-                            >
-                              {sub.completed && (
-                                <Check className="w-3 h-3 stroke-[2.25]" />
-                              )}
-                            </span>
-                            <span
-                              className={`text-xs sm:text-sm truncate ${
-                                sub.completed
-                                  ? "line-through decoration-slate-400/80 dark:decoration-slate-400/70 text-slate-500 dark:text-slate-300/80"
-                                  : "text-slate-700 dark:text-slate-200"
-                              }`}
-                            >
-                              {sub.title}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => onDeleteSubTask(task.id, sub.id)}
-                            aria-label={t.tasks.deleteSubTaskLabel}
-                            title={t.tasks.deleteSubTaskLabel}
-                            className="min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors shrink-0 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {/* Inline Add Sub-Task Form */}
-                  {isAddingSub && (
+                  {isEditingTime && onUpdateTaskTime && (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        const text = (subTaskInputs[task.id] ?? "").trim();
-                        if (!text) return;
-                        onAddSubTask(task.id, text);
-                        setSubTaskInputs((prev) => ({
-                          ...prev,
-                          [task.id]: "",
-                        }));
+                        const parsed = clampTaskDurationMinutes(
+                          editDurationDraft,
+                          task.durationMinutes || DEFAULT_TASK_DURATION_MINUTES
+                        );
+                        const normTime = normalizeTaskScheduledTime(editTimeDraft);
+                        onUpdateTaskTime(task.id, parsed.minutes, normTime);
+                        setEditingTaskId(null);
+                        setEditDurationCapHint(false);
                       }}
-                      className="ps-3 sm:ps-9 flex items-center gap-2 min-w-0"
+                      className="px-4 sm:px-5 pb-3.5 pt-1 bg-teal-50/40 dark:bg-teal-950/20 space-y-2"
                     >
-                      <input
-                        type="text"
-                        value={subTaskInputs[task.id] ?? ""}
-                        onChange={(e) =>
-                          setSubTaskInputs((prev) => ({
-                            ...prev,
-                            [task.id]: e.target.value,
-                          }))
-                        }
-                        placeholder={t.tasks.subTaskPlaceholder}
-                        autoFocus
-                        className="min-w-0 flex-1 h-11 sm:h-10 px-3 sm:px-3.5 rounded-xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
-                      <button
-                        type="submit"
-                        className="min-h-[44px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-[#3B82F6] hover:bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{t.tasks.addBtn}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#2A374C] bg-white dark:bg-[#182235] px-2.5 h-9 text-slate-700 dark:text-slate-200">
+                          <span className="font-semibold">
+                            {t.tasks.scheduledTimeLabel}
+                          </span>
+                          <input
+                            type="time"
+                            value={editTimeDraft}
+                            onChange={(e) => setEditTimeDraft(e.target.value)}
+                            className="bg-transparent text-slate-900 dark:text-white font-semibold tabular-nums focus:outline-none"
+                          />
+                          {editTimeDraft && (
+                            <button
+                              type="button"
+                              onClick={() => setEditTimeDraft("")}
+                              aria-label={t.tasks.clearTimeBtn}
+                              className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#2A374C] bg-white dark:bg-[#182235] px-2.5 h-9 text-slate-700 dark:text-slate-200">
+                          <span className="font-semibold">
+                            {t.tasks.durationLabel}
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={editDurationDraft}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (!raw.trim()) {
+                                setEditDurationDraft("");
+                                setEditDurationCapHint(false);
+                                return;
+                              }
+                              const num = Number(raw);
+                              if (Number.isNaN(num)) return;
+                              const clamped = clampTaskDurationMinutes(
+                                num,
+                                task.durationMinutes ||
+                                  DEFAULT_TASK_DURATION_MINUTES
+                              );
+                              setEditDurationDraft(String(clamped.minutes));
+                              setEditDurationCapHint(clamped.exceededMax);
+                            }}
+                            className="w-16 bg-transparent text-center text-slate-900 dark:text-white font-semibold tabular-nums focus:outline-none"
+                          />
+                        </label>
+
+                        <div className="flex items-center gap-1.5 ms-auto">
+                          <button
+                            type="button"
+                            onClick={() => setEditingTaskId(null)}
+                            className="min-h-[34px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            {lang === "ar" ? "إلغاء" : "Cancel"}
+                          </button>
+                          <button
+                            type="submit"
+                            className="min-h-[34px] px-3.5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-xs font-bold cursor-pointer"
+                          >
+                            {lang === "ar" ? "حفظ" : "Save"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {editDurationCapHint && (
+                        <div
+                          role="status"
+                          className="text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                        >
+                          {getDurationLimitHint(lang)}
+                        </div>
+                      )}
                     </form>
                   )}
                 </div>

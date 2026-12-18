@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -50,10 +51,20 @@ public sealed class CoachController : ControllerBase
     private string SpeechBaseUrl =>
         (_config["Speech:BaseUrl"] ?? _config["SPEECH__BASEURL"] ?? "https://api.groq.com/openai/v1").TrimEnd('/');
 
+    private string GeminiApiKey =>
+        (_config["GEMINI_API_KEY"] ?? _config["GEMINI__APIKEY"] ?? _config["GEMINI__API_KEY"] ??
+         Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty).Trim();
+
+    public bool IsGeminiConfigured => !string.IsNullOrWhiteSpace(GeminiApiKey);
+
     /// <summary>يقول للواجهة هل السيرفر يقدر يحوّل الصوت لنص، عشان تختار الطريق الصح.</summary>
     [HttpGet("voice-status")]
     public IActionResult VoiceStatus() =>
         Ok(new { serverTranscription = !string.IsNullOrWhiteSpace(SpeechApiKey) });
+
+    [HttpGet("/api/gemini/status")]
+    public IActionResult GeminiStatus() =>
+        Ok(new { configured = IsGeminiConfigured || _routerPlus.IsConfigured });
 
     public sealed record CoachHabit(
         string? Name,
@@ -150,6 +161,27 @@ public sealed class CoachController : ControllerBase
             ?.Content ?? string.Empty;
         var name = string.IsNullOrWhiteSpace(request.UserName) ? (ar ? "صديقي" : "friend") : request.UserName!;
         var best = habits.OrderByDescending(h => h.StreakDays ?? 0).FirstOrDefault();
+
+        if (!_routerPlus.IsConfigured && IsGeminiConfigured && messages.Count > 0)
+        {
+            try
+            {
+                var systemPrompt = BuildSystemPrompt(request, habits, name, ar);
+                var turns = messages
+                    .Where(m => !string.IsNullOrWhiteSpace(m.Content))
+                    .Select(m => (role: (string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user"), content: m.Content!.Trim()))
+                    .ToList();
+                var geminiReply = await CompleteGeminiAsync(systemPrompt, turns, ct);
+                if (!string.IsNullOrWhiteSpace(geminiReply))
+                {
+                    return Ok(new { reply = geminiReply });
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning(ex, "Gemini coach call failed; using rule-based reply");
+            }
+        }
 
         if (_routerPlus.IsConfigured && messages.Count > 0)
         {
@@ -451,6 +483,45 @@ public sealed class CoachController : ControllerBase
 
     public sealed record TtsRequest(string? Text, string? Lang);
     public sealed record TranscribeRequest(string? AudioBase64, string? MimeType, string? Lang);
+
+    private async Task<string?> CompleteGeminiAsync(string systemPrompt, IEnumerable<(string role, string content)> turns, CancellationToken ct)
+    {
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={Uri.EscapeDataString(GeminiApiKey)}";
+        var contents = turns.Select(t =>
+            new { role = t.role == "assistant" ? "model" : "user", parts = new[] { new { text = t.content } } }).ToList();
+        var body = JsonSerializer.Serialize(new
+        {
+            systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
+            contents,
+            generationConfig = new { temperature = 0.7, maxOutputTokens = 1024 },
+        });
+        using var http = _httpFactory.CreateClient();
+        http.Timeout = TimeSpan.FromSeconds(30);
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var response = await http.PostAsync(url, content, ct);
+        var respBody = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Gemini call failed status={Status}: {Body}", (int)response.StatusCode, respBody);
+            return null;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(respBody);
+            var text = doc.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString();
+            return text?.Trim();
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+        {
+            _logger.LogWarning(ex, "Gemini returned unexpected body");
+            return null;
+        }
+    }
 
     private static bool IsEnglish(string? lang) =>
         string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);

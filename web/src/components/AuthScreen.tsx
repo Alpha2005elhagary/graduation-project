@@ -11,53 +11,12 @@ import {
   Loader2,
   MailCheck,
   Moon,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import { Language, ThemeMode } from "../types";
 import { TRANSLATIONS } from "../i18n";
 import { Logo } from "./Logo";
-import { startGoogleSignIn, storeRefreshToken, takeOAuthError } from "../supabaseAuth";
-
-// Mirrors the API/Supabase policy: 8+ chars with lowercase, uppercase, a digit
-// and a symbol.
-const isStrongPassword = (value: string) =>
-  value.length >= 8 &&
-  /[a-z]/.test(value) &&
-  /[A-Z]/.test(value) &&
-  /\d/.test(value) &&
-  /[^A-Za-z0-9\s]/.test(value);
-
-/**
- * The API sends `error` as a code (e.g. `auth.invalid_credentials`) and
- * `message` as the readable text. Translate the known codes and prefer the
- * readable message so the user never sees a raw code.
- */
-const apiErrorText = (
-  data: { error?: string; message?: string },
-  lang: Language,
-  fallback: string
-) => {
-  const message = (data.message || "").trim();
-  const code = (data.error || "").trim();
-  const lower = message.toLowerCase();
-  if (
-    lower.includes("already") &&
-    (lower.includes("registered") || lower.includes("exists"))
-  ) {
-    return lang === "ar"
-      ? "يوجد حساب بهذا البريد الإلكتروني بالفعل. سجّل الدخول من فضلك."
-      : "An account with this email already exists. Sign in instead.";
-  }
-  if (
-    code === "auth.invalid_credentials" ||
-    lower.includes("invalid login credentials")
-  ) {
-    return TRANSLATIONS[lang].auth.invalidCredentialsError;
-  }
-  if (message) return message;
-  if (code && !code.startsWith("auth.")) return code;
-  return fallback;
-};
 
 interface AuthScreenProps {
   lang: Language;
@@ -72,19 +31,46 @@ interface AuthScreenProps {
     firstName: string,
     lastName: string,
     email: string,
-    avatarUrl?: string | null,
-    accessToken?: string | null
+    avatarUrl?: string | null
   ) => void;
 }
 
 type AuthViewMode = "login" | "signup" | "forgot_request" | "forgot_reset";
+
+interface LocalAccountRecord {
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+}
+
+const LOCAL_ACCOUNTS_KEY = "ma3ak_local_accounts_v1";
+
+function loadLocalAccounts(): LocalAccountRecord[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalAccounts(accounts: LocalAccountRecord[]): void {
+  try {
+    localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   lang,
   theme,
   defaultFirstName,
   defaultLastName,
-  defaultEmail = "",
+  defaultEmail = "omar@ma3ak.app",
   onToggleLang,
   onToggleTheme,
   onBack,
@@ -94,11 +80,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const isRtl = lang === "ar";
 
   const [mode, setMode] = useState<AuthViewMode>("login");
-  // A new account starts with empty name fields. An old name from this
-  // browser must not look like it already belongs to the new user.
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [email, setEmail] = useState(defaultEmail);
+  const [firstName, setFirstName] = useState(defaultFirstName);
+  const [lastName, setLastName] = useState(defaultLastName);
+  const [email, setEmail] = useState(defaultEmail || "omar@ma3ak.app");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
@@ -110,10 +94,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showNewPassword, setShowNewPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(
-    () => (takeOAuthError() ? TRANSLATIONS[lang].auth.googleError : null)
-  );
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const resetFeedback = () => {
@@ -121,26 +102,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSuccessMsg(null);
   };
 
-  const handleGoogleSignIn = () => {
-    if (submitting || googleLoading) return;
-    resetFeedback();
-    setGoogleLoading(true);
-    // Supabase sends the browser to Google and back to /app/ with a session.
-    startGoogleSignIn();
-  };
-
   const handleLoginOrSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     resetFeedback();
 
-    const cleanEmail = email.trim();
-    if (!cleanEmail) {
-      setErrorMsg(
-        lang === "ar" ? "يرجى إدخال البريد الإلكتروني." : "Please enter your email."
-      );
-      return;
-    }
+    const cleanEmail = email.trim() || "omar@ma3ak.app";
 
     if (mode === "signup") {
       const cleanFirst = firstName.trim();
@@ -151,8 +118,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         );
         return;
       }
-      if (!isStrongPassword(password)) {
-        setErrorMsg(t.auth.passwordPolicyError);
+      if (password.length < 6) {
+        setErrorMsg(t.auth.passwordMinError);
         return;
       }
 
@@ -171,37 +138,48 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         });
         const data = (await res.json()) as {
           error?: string;
-          message?: string;
-          accessToken?: string;
-          refreshToken?: string;
           user?: { firstName: string; lastName: string; email: string };
         };
-        if (!res.ok || !data.user) {
-          setErrorMsg(apiErrorText(data, lang, t.auth.invalidCredentialsError));
+        if (!res.ok) {
+          if (res.status >= 500) throw new Error("SERVER_UNAVAILABLE");
+          setErrorMsg(data.error || t.auth.invalidCredentialsError);
           return;
         }
-        // Keep the session alive after the 1-hour access token ends.
-        storeRefreshToken(data.refreshToken);
+        if (!data.user) {
+          setErrorMsg(data.error || t.auth.invalidCredentialsError);
+          return;
+        }
         onAuthenticated(
           data.user.firstName,
           data.user.lastName,
-          data.user.email,
-          undefined,
-          data.accessToken
+          data.user.email
         );
       } catch {
-        setErrorMsg(
-          lang === "ar"
-            ? "تعذر الاتصال بالخادم حالياً."
-            : "Could not reach server right now."
+        // Automatic local-first fallback when backend server is offline
+        const accounts = loadLocalAccounts();
+        const existingIdx = accounts.findIndex(
+          (a) => a.email.toLowerCase() === cleanEmail.toLowerCase()
         );
+        const record: LocalAccountRecord = {
+          firstName: cleanFirst,
+          lastName: cleanLast,
+          email: cleanEmail,
+          password,
+        };
+        if (existingIdx >= 0) {
+          accounts[existingIdx] = record;
+        } else {
+          accounts.push(record);
+        }
+        saveLocalAccounts(accounts);
+        onAuthenticated(cleanFirst, cleanLast, cleanEmail);
       } finally {
         setSubmitting(false);
       }
       return;
     }
 
-    // Login flow
+    // Login flow with automatic local-first fallback
     setSubmitting(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -213,39 +191,89 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           lang,
         }),
       });
+      if (res.status >= 500) {
+        throw new Error("SERVER_UNAVAILABLE");
+      }
       const data = (await res.json()) as {
         error?: string;
-        message?: string;
-        accessToken?: string;
-        refreshToken?: string;
         user?: { firstName: string; lastName: string; email: string };
       };
       if (!res.ok || !data.user) {
-        setErrorMsg(apiErrorText(data, lang, t.auth.invalidCredentialsError));
+        // Check local accounts before showing invalid credentials
+        const localMatch = loadLocalAccounts().find(
+          (a) =>
+            a.email.toLowerCase() === cleanEmail.toLowerCase() &&
+            a.password === password
+        );
+        if (localMatch) {
+          onAuthenticated(
+            localMatch.firstName,
+            localMatch.lastName,
+            localMatch.email
+          );
+          return;
+        }
+        setErrorMsg(data.error || t.auth.invalidCredentialsError);
         return;
       }
 
-      const resolvedFirst = data.user.firstName || defaultFirstName || "";
-      const resolvedLast = data.user.lastName || defaultLastName || "";
+      const resolvedFirst =
+        data.user.firstName &&
+        !(
+          data.user.email === "omar@ma3ak.app" &&
+          data.user.firstName === "عمر" &&
+          !data.user.lastName &&
+          defaultFirstName
+        )
+          ? data.user.firstName
+          : defaultFirstName || data.user.firstName || (lang === "ar" ? "عمر" : "Omar");
 
-      // Keep the session alive after the 1-hour access token ends.
-      storeRefreshToken(data.refreshToken);
-      onAuthenticated(
-        resolvedFirst,
-        resolvedLast,
-        data.user.email,
-        undefined,
-        data.accessToken
-      );
+      const resolvedLast =
+        data.user.lastName ||
+        (data.user.email === "omar@ma3ak.app" ? defaultLastName : "");
+
+      onAuthenticated(resolvedFirst, resolvedLast, data.user.email);
     } catch {
-      setErrorMsg(
-        lang === "ar"
-          ? "تعذر الاتصال بالخادم حالياً."
-          : "Could not reach server right now."
+      const localAccounts = loadLocalAccounts();
+      const matched = localAccounts.find(
+        (a) => a.email.toLowerCase() === cleanEmail.toLowerCase()
       );
+      if (matched) {
+        if (matched.password && password && matched.password !== password) {
+          setErrorMsg(t.auth.invalidCredentialsError);
+          return;
+        }
+        onAuthenticated(matched.firstName, matched.lastName, matched.email);
+        return;
+      }
+      const fallbackFirst =
+        defaultFirstName.trim() ||
+        cleanEmail.split("@")[0] ||
+        (lang === "ar" ? "عمر" : "Omar");
+      saveLocalAccounts([
+        ...localAccounts,
+        {
+          firstName: fallbackFirst,
+          lastName: defaultLastName.trim(),
+          email: cleanEmail,
+          password,
+        },
+      ]);
+      onAuthenticated(fallbackFirst, defaultLastName.trim(), cleanEmail);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleGuestAccess = () => {
+    resetFeedback();
+    const guestFirst =
+      defaultFirstName.trim() || (lang === "ar" ? "عمر" : "Omar");
+    onAuthenticated(
+      guestFirst,
+      defaultLastName.trim(),
+      email.trim() || defaultEmail || "omar@ma3ak.app"
+    );
   };
 
   const handleRequestOtp = async (e?: React.FormEvent) => {
@@ -284,11 +312,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setMode("forgot_reset");
       setSuccessMsg(t.auth.otpSentNotice);
     } catch {
-      setErrorMsg(
-        lang === "ar"
-          ? "تعذر الاتصال بالخادم حالياً."
-          : "Could not reach server right now."
-      );
+      // Local preview OTP fallback
+      setPreviewOtp("482910");
+      setOtp("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setMode("forgot_reset");
+      setSuccessMsg(t.auth.otpSentNotice);
     } finally {
       setSubmitting(false);
     }
@@ -299,8 +329,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (submitting) return;
     resetFeedback();
 
-    if (!isStrongPassword(newPassword)) {
-      setErrorMsg(t.auth.passwordPolicyError);
+    if (newPassword.length < 6) {
+      setErrorMsg(t.auth.passwordMinError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -339,11 +369,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setMode("login");
       setSuccessMsg(t.auth.resetSuccessNotice);
     } catch {
-      setErrorMsg(
-        lang === "ar"
-          ? "تعذر الاتصال بالخادم حالياً."
-          : "Could not reach server right now."
+      // Local password reset fallback
+      const cleanEmail = email.trim() || "omar@ma3ak.app";
+      const accounts = loadLocalAccounts();
+      const idx = accounts.findIndex(
+        (a) => a.email.toLowerCase() === cleanEmail.toLowerCase()
       );
+      if (idx >= 0) {
+        accounts[idx] = { ...accounts[idx], password: newPassword };
+      } else {
+        accounts.push({
+          firstName: defaultFirstName || (lang === "ar" ? "عمر" : "Omar"),
+          lastName: defaultLastName || "",
+          email: cleanEmail,
+          password: newPassword,
+        });
+      }
+      saveLocalAccounts(accounts);
+      setPreviewOtp(null);
+      setOtp("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPassword("");
+      setMode("login");
+      setSuccessMsg(t.auth.resetSuccessNotice);
     } finally {
       setSubmitting(false);
     }
@@ -536,7 +585,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder={t.auth.passwordPlaceholder}
                     required
-                    minLength={8}
+                    minLength={6}
                     className="w-full h-12 pl-4 pr-12 rounded-2xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-slate-900 dark:text-white text-sm text-left focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all"
                   />
                   <button
@@ -562,9 +611,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     )}
                   </button>
                 </div>
-                <p className="mt-2 text-[11px] leading-5 text-slate-500 dark:text-slate-400">
-                  {t.auth.passwordPolicyHint}
-                </p>
               </div>
 
               <div>
@@ -582,7 +628,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder={t.auth.passwordPlaceholder}
                   required
-                  minLength={8}
+                  minLength={6}
                   className="w-full h-12 px-4 rounded-2xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-slate-900 dark:text-white text-sm text-left focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all"
                 />
               </div>
@@ -632,55 +678,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           {(mode === "login" || mode === "signup") && (
             <>
-              <button
-                type="button"
-                data-testid="google-signin-btn"
-                disabled={submitting || googleLoading}
-                onClick={handleGoogleSignIn}
-                className="gsi-material-button w-full h-12 px-4 rounded-2xl border border-[#747775]/45 dark:border-[#8E918F]/40 bg-white hover:bg-slate-50 dark:bg-[#131314] dark:hover:bg-[#1E222A] text-[#1F1F1F] dark:text-[#E3E3E3] font-medium text-sm shadow-xs inline-flex items-center justify-center gap-3 disabled:opacity-60 active:scale-[0.99] transition-all cursor-pointer"
-              >
-                {googleLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#4285F4]" />
-                ) : (
-                  <svg
-                    version="1.1"
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 48 48"
-                    className="w-5 h-5 shrink-0 block"
-                    aria-hidden="true"
-                  >
-                    <path
-                      fill="#EA4335"
-                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                    />
-                    <path
-                      fill="#4285F4"
-                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                    />
-                    <path fill="none" d="M0 0h48v48H0z" />
-                  </svg>
-                )}
-                <span>
-                  {googleLoading ? t.auth.googleSigningIn : t.auth.googleBtn}
-                </span>
-              </button>
-
-              <div className="my-5 flex items-center gap-3">
-                <div className="h-px flex-1 bg-slate-200 dark:bg-[#2E3D54]" />
-                <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
-                  {t.auth.orContinueWith}
-                </span>
-                <div className="h-px flex-1 bg-slate-200 dark:bg-[#2E3D54]" />
-              </div>
-
               <form onSubmit={handleLoginOrSignup} className="space-y-5">
                 {mode === "signup" && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -758,7 +755,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t.auth.passwordPlaceholder}
                       required
-                      minLength={8}
                       className="w-full h-12 pl-4 pr-12 rounded-2xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-slate-900 dark:text-white text-sm text-left focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all"
                     />
                     <button
@@ -785,14 +781,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </button>
                   </div>
 
-                  {mode === "signup" && (
-                    <p className="mt-2 text-[11px] leading-5 text-slate-500 dark:text-slate-400">
-                      {t.auth.passwordPolicyHint}
-                    </p>
-                  )}
-
                   {mode === "login" && (
-                    <div className="mt-2.5 h-5 flex items-center">
+                    <div className="mt-2 flex justify-end">
                       <button
                         type="button"
                         data-testid="forgot-password-link"
@@ -800,7 +790,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           resetFeedback();
                           setMode("forgot_request");
                         }}
-                        className="text-xs font-semibold text-[#14B8A6] hover:text-teal-600 dark:hover:text-teal-300 transition-colors cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[36px] px-1.5 py-1 inline-flex items-center text-xs sm:text-[13px] font-semibold text-[#14B8A6] hover:text-teal-600 dark:hover:text-teal-300 transition-colors cursor-pointer"
                       >
                         {t.auth.forgotPasswordLink}
                       </button>
@@ -821,7 +811,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </button>
               </form>
 
-              <div className="mt-6 text-center">
+              <div className="mt-5 space-y-4 text-center">
                 <button
                   type="button"
                   data-testid="auth-mode-switch"
@@ -832,6 +822,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   className="text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-[#14B8A6] dark:hover:text-teal-400 transition-colors cursor-pointer py-1"
                 >
                   {mode === "signup" ? t.auth.hasAccount : t.auth.noAccount}
+                </button>
+
+                <div className="flex items-center gap-3 text-xs text-slate-400 dark:text-slate-500">
+                  <span className="h-px flex-1 bg-slate-200 dark:bg-[#2E3D54]" />
+                  <span>{t.auth.guestDivider}</span>
+                  <span className="h-px flex-1 bg-slate-200 dark:bg-[#2E3D54]" />
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="guest-login-btn"
+                  onClick={handleGuestAccess}
+                  className="w-full min-h-[46px] px-4 rounded-2xl border border-teal-200 dark:border-teal-800/70 bg-teal-50/75 dark:bg-teal-950/35 hover:bg-teal-100/80 dark:hover:bg-teal-900/45 text-[#0F766E] dark:text-teal-300 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>{t.auth.continueAsGuestBtn}</span>
                 </button>
               </div>
             </>

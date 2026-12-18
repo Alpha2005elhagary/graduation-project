@@ -17,11 +17,12 @@ import {
   SmartNotification,
 } from "../types";
 import { TRANSLATIONS } from "../i18n";
-import { formatTimeDisplay, getNextUpcomingReminder } from "../models/notifications";
+import { formatTimeDisplay, getNextUpcomingReminder } from "../utils/notifications";
 
 interface SmartReminderToastProps {
   lang: Language;
   notification: SmartNotification;
+  placement?: "top" | "bottom";
   onLogNow: (habitId: string, notificationId: string) => void;
   onSnooze: (habitId: string, notificationId: string) => void;
   onAskCoach: (notificationId: string) => void;
@@ -31,6 +32,7 @@ interface SmartReminderToastProps {
 export const SmartReminderToast: React.FC<SmartReminderToastProps> = ({
   lang,
   notification,
+  placement = "bottom",
   onLogNow,
   onSnooze,
   onAskCoach,
@@ -38,12 +40,14 @@ export const SmartReminderToast: React.FC<SmartReminderToastProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const isUrgent = Boolean(notification.isUrgent);
+  const posClass =
+    placement === "top" ? "top-4" : "bottom-20 lg:bottom-6";
 
   return (
     <aside
       role="alert"
       aria-live="assertive"
-      className="fixed bottom-20 lg:bottom-6 inset-x-3 sm:inset-x-auto sm:end-6 z-50 sm:w-full sm:max-w-md bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_16px_44px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.45)] p-4 sm:p-5 transition-all duration-200"
+      className={`fixed ${posClass} inset-x-3 sm:inset-x-auto sm:end-6 z-50 sm:w-full sm:max-w-md bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_16px_44px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.45)] p-4 sm:p-5 transition-all duration-200`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
@@ -124,6 +128,7 @@ interface NotificationCenterModalProps {
   notifications: SmartNotification[];
   onClose: () => void;
   onLogHabit: (habitId: string, notificationId: string) => void;
+  onAskCoach?: (notificationId: string) => void;
   onMarkAllRead: () => void;
   onClearAll: () => void;
   onOpenSettings: () => void;
@@ -138,6 +143,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   notifications,
   onClose,
   onLogHabit,
+  onAskCoach,
   onMarkAllRead,
   onClearAll,
   onOpenSettings,
@@ -247,14 +253,22 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                           className="w-2 h-2 rounded-full bg-[#3B82F6] shrink-0"
                         />
                       )}
-                      <Flame
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          item.habitType === "quit" ? "text-amber-500" : "text-[#14B8A6]"
-                        }`}
-                      />
+                      {item.isProactiveFriend ? (
+                        <Bot className="w-3.5 h-3.5 shrink-0 text-[#3B82F6]" />
+                      ) : (
+                        <Flame
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            item.habitType === "quit" ? "text-amber-500" : "text-[#14B8A6]"
+                          }`}
+                        />
+                      )}
                       <span>{item.triggeredAt}</span>
                       <span aria-hidden="true">·</span>
-                      <span>{t.notifications.periods[item.peakPeriod]}</span>
+                      <span>
+                        {item.isProactiveFriend
+                          ? t.coach.proactiveBadge
+                          : t.notifications.periods[item.peakPeriod]}
+                      </span>
                       {item.mutedInBedtime && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -274,13 +288,23 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onLogHabit(item.habitId, item.id)}
-                    className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1E293B] hover:bg-slate-800 dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start cursor-pointer"
-                  >
-                    {t.notifications.logNow}
-                  </button>
+                  {item.isProactiveFriend && onAskCoach ? (
+                    <button
+                      type="button"
+                      onClick={() => onAskCoach(item.id)}
+                      className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#3B82F6] hover:bg-blue-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start cursor-pointer"
+                    >
+                      {t.notifications.askCoach}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onLogHabit(item.habitId, item.id)}
+                      className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1E293B] hover:bg-slate-800 dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start cursor-pointer"
+                    >
+                      {t.notifications.logNow}
+                    </button>
+                  )}
                 </div>
               </div>
             ))

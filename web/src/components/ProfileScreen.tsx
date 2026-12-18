@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Bell,
@@ -20,20 +20,21 @@ import {
   ScreenId,
   TaskItem,
   TrophyId,
+  UserGenderPreference,
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { calculateLevelProgress } from "../models/leveling";
-import { resizeAvatarToDataUrl } from "../models/avatar";
-import { evaluateTrophies } from "../models/trophies";
+import { calculateLevelProgress } from "../utils/leveling";
+import { evaluateTrophies } from "../utils/trophies";
+import { formatUserDisplayName } from "../utils/nameTitleModel";
 import {
   ExportRangeDays,
   computeExportSummary,
   downloadHabitsCsv,
-} from "../models/exportCsv";
+} from "../utils/exportCsv";
 import {
   buildLocalProgressReport,
   generateProgressReport,
-} from "../models/progressAnalysis";
+} from "../utils/progressAnalysis";
 import { ProfileLevelIcon, TIER_VISUALS } from "./ProfileLevelIcon";
 import { LevelStatusCard } from "./LevelStatusCard";
 import { TrophiesSection } from "./TrophiesSection";
@@ -48,6 +49,7 @@ interface ProfileScreenProps {
   firstName: string;
   lastName: string;
   userName: string;
+  userGender?: UserGenderPreference;
   userAvatar?: string | null;
   userProfileText: string;
   habits: Habit[];
@@ -58,7 +60,12 @@ interface ProfileScreenProps {
   newlyUnlockedTrophyId?: TrophyId | null;
   unreadNotificationsCount?: number;
   onOpenNotifications?: () => void;
-  onUpdateProfile: (firstName: string, lastName: string, reflection: string) => void;
+  onUpdateProfile: (
+    firstName: string,
+    lastName: string,
+    reflection: string,
+    gender?: UserGenderPreference
+  ) => void;
   onUpdateAvatar?: (avatarDataUrl: string | null) => void;
   onSaveReflection: (content: string, bedtimeMood: number) => void;
   onDeleteReflection: (id: string) => void;
@@ -72,6 +79,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   firstName,
   lastName,
   userName,
+  userGender = "auto",
   userAvatar,
   userProfileText,
   habits,
@@ -97,9 +105,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [draftFirstName, setDraftFirstName] = useState(firstName);
   const [draftLastName, setDraftLastName] = useState(lastName);
   const [draftNote, setDraftNote] = useState(userProfileText);
+  const [draftGender, setDraftGender] = useState<UserGenderPreference>(userGender);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-  const [photoLoading, setPhotoLoading] = useState(false);
+
+  useEffect(() => {
+    if (!editing) {
+      setDraftFirstName(firstName);
+      setDraftLastName(lastName);
+      setDraftNote(userProfileText);
+      setDraftGender(userGender);
+    }
+  }, [editing, firstName, lastName, userProfileText, userGender]);
 
   const [rangeDays, setRangeDays] = useState<ExportRangeDays>(30);
   const [analyzing, setAnalyzing] = useState(false);
@@ -134,7 +150,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     onUpdateProfile(
       draftFirstName.trim() || firstName || userName,
       draftLastName.trim(),
-      draftNote
+      draftNote,
+      draftGender
     );
     setEditing(false);
     setSavedNotice(true);
@@ -215,37 +232,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     accept="image/*"
                     aria-label={t.profile.changePhoto}
                     className="sr-only"
-                    onChange={async (e) => {
+                    onChange={(e) => {
                       const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === "string") {
+                          onUpdateAvatar(reader.result);
+                        }
+                      };
+                      reader.readAsDataURL(file);
                       e.target.value = "";
-                      if (!file || !onUpdateAvatar) return;
-                      setPhotoError(null);
-                      setPhotoLoading(true);
-                      try {
-                        // Shrunk to a small JPEG, so this account's photo
-                        // saves without a quota or request-size error.
-                        const dataUrl = await resizeAvatarToDataUrl(file);
-                        onUpdateAvatar(dataUrl);
-                      } catch {
-                        setPhotoError(
-                          isAr
-                            ? "تعذر تحميل الصورة. اختر صورة أصغر من 15 ميجابايت."
-                            : "Could not load the photo. Choose an image smaller than 15 MB."
-                        );
-                      } finally {
-                        setPhotoLoading(false);
-                      }
                     }}
                   />
-                  {photoLoading ? (
-                    <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center pointer-events-none">
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                    </span>
-                  ) : (
-                    <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity pointer-events-none">
-                      <Camera className="w-5 h-5" />
-                    </span>
-                  )}
+                  <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity pointer-events-none">
+                    <Camera className="w-5 h-5" />
+                  </span>
                   <span
                     aria-hidden="true"
                     className="absolute -top-1 -start-1 w-7 h-7 rounded-full bg-white dark:bg-[#0F172A] border border-slate-200/90 dark:border-[#2A374C] text-slate-600 dark:text-slate-200 ring-2 ring-white dark:ring-[#182235] shadow-xs flex items-center justify-center group-hover/avatar:border-[#14B8A6] group-hover/avatar:text-[#14B8A6] transition-colors pointer-events-none"
@@ -271,14 +273,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </div>
 
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                {userName}
+                {formatUserDisplayName({
+                  userName,
+                  lang,
+                  userGender,
+                  userProfileText,
+                })}
               </h1>
-
-              {photoError && (
-                <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                  {photoError}
-                </p>
-              )}
 
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 <span>
@@ -343,6 +344,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 setDraftFirstName(firstName);
                 setDraftLastName(lastName);
                 setDraftNote(userProfileText);
+                setDraftGender(userGender);
                 setEditing((prev) => !prev);
               }}
               className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-[#2E3D54] text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60 inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
@@ -368,7 +370,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             onSubmit={handleSaveProfile}
             className="pt-5 border-t border-slate-100 dark:border-[#2A374C]/80 space-y-4"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label
                   htmlFor="profile-first-name-input"
@@ -400,6 +402,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   onChange={(e) => setDraftLastName(e.target.value)}
                   className="w-full h-11 px-4 rounded-xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/30"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="profile-gender-select"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                >
+                  {t.profile.genderLabel}
+                </label>
+                <select
+                  id="profile-gender-select"
+                  value={draftGender}
+                  onChange={(e) =>
+                    setDraftGender(e.target.value as UserGenderPreference)
+                  }
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-[#2E3D54] bg-[#F8FAFC] dark:bg-[#111A2B]/65 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                >
+                  <option value="auto">{t.profile.genderAuto}</option>
+                  <option value="male">{t.profile.genderMale}</option>
+                  <option value="female">{t.profile.genderFemale}</option>
+                </select>
               </div>
 
               <div>

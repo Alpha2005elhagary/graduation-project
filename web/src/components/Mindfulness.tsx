@@ -74,13 +74,11 @@ export const Mindfulness: React.FC<MindfulnessProps> = ({
 
   const prevPhaseRef = useRef<BreathPhase>("idle");
 
-  // Opened from "Start Exercise" in the AI Insight card: show the ready screen
-  // and wait for the user to press "Start Session" instead of running immediately.
+  // Triggered when user clicks "Start Exercise" in the Mindfulness / Smart Alert card
   useEffect(() => {
     if (externalStartKey > 0) {
       setElapsedMs(0);
-      setIsRunning(false);
-      prevPhaseRef.current = "idle";
+      setIsRunning(true);
     }
   }, [externalStartKey]);
 
@@ -186,11 +184,11 @@ export const Mindfulness: React.FC<MindfulnessProps> = ({
     <section
       id="mindfulness-section"
       aria-label={m.title}
-      className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_4px_20px_rgba(15,23,42,0.04)] p-6 sm:p-7"
+      className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_4px_20px_rgba(15,23,42,0.04)] p-4 sm:p-7 min-w-0 max-w-full"
     >
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 sm:gap-8">
         {/* Left / Start Column: Guidance, Phase Steps & Controls */}
-        <div className="space-y-5 flex-1 max-w-xl">
+        <div className="space-y-4 sm:space-y-5 flex-1 max-w-xl min-w-0">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-bold text-[#14B8A6]">
               <Wind className="w-4 h-4 shrink-0" />

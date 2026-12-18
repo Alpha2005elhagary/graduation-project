@@ -124,23 +124,34 @@ html.dark.bedtime-warm {
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes floatSoft {
+@keyframes ma3akLogoFloat {
   0%, 100% {
-    transform: translateY(0px);
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translateY(-10px);
+    transform: translate3d(0, -6px, 0);
   }
 }
 
-.animate-float-soft {
-  animation: floatSoft 4.2s ease-in-out infinite;
+.ma3ak-logo-float {
+  animation: ma3akLogoFloat 4s ease-in-out infinite;
+  will-change: transform;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-float-soft {
-    animation: none;
-  }
+.ma3ak-logo-glow-card {
+  box-shadow:
+    0 20px 44px -12px rgba(16, 37, 64, 0.22),
+    0 12px 32px -4px rgba(20, 184, 166, 0.26),
+    0 0 56px -6px rgba(20, 184, 166, 0.22),
+    0 0 0 1px rgba(20, 184, 166, 0.14);
+}
+
+.dark .ma3ak-logo-glow-card {
+  box-shadow:
+    0 24px 52px -10px rgba(2, 6, 23, 0.72),
+    0 14px 36px -4px rgba(20, 184, 166, 0.34),
+    0 0 68px -4px rgba(20, 184, 166, 0.28),
+    0 0 0 1px rgba(45, 212, 191, 0.22);
 }
 
 @keyframes ma3akFadeSlideIn {
@@ -154,6 +165,17 @@ html.dark.bedtime-warm {
   }
 }
 
+@keyframes ma3akWelcomeRise {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes ma3akScreenReveal {
   0% {
     opacity: 0;
@@ -161,450 +183,50 @@ html.dark.bedtime-warm {
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ma3akGentleGlow {
-  0%, 100% {
-    opacity: 0.42;
-    transform: scale(0.95);
-  }
-  50% {
-    opacity: 0.78;
-    transform: scale(1.06);
+    transform: none;
   }
 }
 
 .ma3ak-enter {
-  animation: ma3akFadeSlideIn 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ma3akFadeSlideIn 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ma3ak-enter-delay-1 {
-  animation: ma3akFadeSlideIn 650ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+  animation: ma3akFadeSlideIn 520ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
 }
 
 .ma3ak-enter-delay-2 {
-  animation: ma3akFadeSlideIn 650ms cubic-bezier(0.16, 1, 0.3, 1) 210ms both;
+  animation: ma3akFadeSlideIn 520ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+.ma3ak-welcome-title {
+  animation: ma3akWelcomeRise 480ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+
+.ma3ak-welcome-subtitle {
+  animation: ma3akWelcomeRise 480ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.ma3ak-welcome-cta {
+  animation: ma3akWelcomeRise 480ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
 }
 
 .ma3ak-screen-enter {
-  animation: ma3akScreenReveal 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.ma3ak-gentle-glow {
-  animation: ma3akGentleGlow 6s ease-in-out infinite;
-}
-
-/* Logo intro: two people orbit around each other as two separate icons, the
-   orbit tightens after every full turn, and they finally collide into the
-   single MA3AK mark. */
-.ma3ak-logo-intro {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* Holds only the mark; the orbiting icons overflow the box on purpose so the
-     layout does not jump when the intro ends. */
-  width: 8rem;
-  height: 8rem;
-}
-
-.ma3ak-orbit {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.ma3ak-orbit-navy {
-  transform: rotate(180deg);
-}
-
-.ma3ak-orbit-spin {
-  position: absolute;
-  inset: 0;
-  animation: ma3akOrbitSpin 520ms linear infinite;
-}
-
-/* One centred point that carries the badge; the radius shrinks every cycle */
-.ma3ak-orbit-arm {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 0;
-  height: 0;
-  animation: ma3akOrbitArm 3640ms linear both;
-}
-
-.ma3ak-orbit-upright {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
-}
-
-.ma3ak-orbit-teal .ma3ak-orbit-upright {
-  animation: ma3akOrbitCounterTeal 520ms linear infinite;
-}
-
-.ma3ak-orbit-navy .ma3ak-orbit-upright {
-  animation: ma3akOrbitCounterNavy 520ms linear infinite;
-}
-
-.ma3ak-orbit-badge {
-  position: absolute;
-  top: -28px;
-  left: -28px;
-  width: 56px;
-  height: 56px;
-  padding: 9px;
-  border-radius: 9999px;
-  background: #ffffff;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: ma3akOrbitBadge 3640ms linear both;
-}
-
-.ma3ak-orbit-badge-teal {
-  color: #14b8a6;
-  box-shadow: 0 0 0 7px rgba(20, 184, 166, 0.12), 0 10px 24px rgba(20, 184, 166, 0.3);
-}
-
-.ma3ak-orbit-badge-navy {
-  color: #1e293b;
-  box-shadow: 0 0 0 7px rgba(30, 41, 59, 0.09), 0 10px 24px rgba(30, 41, 59, 0.26);
-}
-
-/* Dark mode: white discs would flash against the night canvas, so the badges
-   move to the dark surface and the figures brighten to stay legible. The
-   collision glow gets stronger to read on the darker background. */
-.dark .ma3ak-orbit-badge {
-  background: #1a2438;
-  border-color: rgba(148, 163, 184, 0.26);
-}
-
-.dark .ma3ak-orbit-badge-teal {
-  color: #2dd4bf;
-  box-shadow: 0 0 0 7px rgba(45, 212, 191, 0.1), 0 10px 24px rgba(0, 0, 0, 0.55),
-    0 0 26px rgba(20, 184, 166, 0.4);
-}
-
-.dark .ma3ak-orbit-badge-navy {
-  color: #cbd5e1;
-  box-shadow: 0 0 0 7px rgba(203, 213, 225, 0.07), 0 10px 24px rgba(0, 0, 0, 0.55),
-    0 0 26px rgba(59, 130, 246, 0.22);
-}
-
-/* Night warm tint: match the warm dark canvas instead of a blue surface */
-html.dark.bedtime-warm .ma3ak-orbit-badge {
-  background: #241f1a;
-  border-color: rgba(168, 142, 110, 0.3);
-}
-
-.dark .ma3ak-intro-flash {
-  background: radial-gradient(
-    circle,
-    rgba(45, 212, 191, 0.72) 0%,
-    rgba(45, 212, 191, 0) 68%
-  );
-}
-
-.dark .ma3ak-intro-ring {
-  border-color: rgba(45, 212, 191, 0.6);
-  box-shadow: 0 0 24px rgba(20, 184, 166, 0.28);
-}
-
-/* The mark keeps a light card (the artwork sits on white), but it is softened
-   and given a teal halo so it does not look like a stray bright rectangle. */
-.dark .ma3ak-logo-intro-final > div {
-  background: #f4f8fc;
-  border-color: rgba(148, 163, 184, 0.35);
-  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.16), 0 18px 44px rgba(0, 0, 0, 0.5),
-    0 0 46px rgba(20, 184, 166, 0.16);
-}
-
-@keyframes ma3akOrbitSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Seven turns; the distance closes a little after each one */
-@keyframes ma3akOrbitArm {
-  0% {
-    transform: translateX(126px);
-  }
-  14.28% {
-    transform: translateX(108px);
-  }
-  28.57% {
-    transform: translateX(89px);
-  }
-  42.85% {
-    transform: translateX(70px);
-  }
-  57.14% {
-    transform: translateX(52px);
-  }
-  71.42% {
-    transform: translateX(34px);
-  }
-  85.71% {
-    transform: translateX(18px);
-  }
-  100% {
-    transform: translateX(0px);
-  }
-}
-
-@keyframes ma3akOrbitCounterTeal {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(-360deg);
-  }
-}
-
-@keyframes ma3akOrbitCounterNavy {
-  from {
-    transform: rotate(-180deg);
-  }
-  to {
-    transform: rotate(-540deg);
-  }
-}
-
-@keyframes ma3akOrbitBadge {
-  0% {
-    opacity: 0;
-    transform: scale(0.62);
-  }
-  9% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  90% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  95% {
-    opacity: 1;
-    transform: scale(1.14);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(0.8);
-  }
-}
-
-/* The two icons are wrapped by the single official mark */
-.ma3ak-logo-intro-final {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: ma3akLogoSingle 1100ms cubic-bezier(0.16, 1, 0.3, 1) 3480ms both;
-}
-
-@keyframes ma3akLogoSingle {
-  0% {
-    opacity: 0;
-    transform: scale(1.42);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.02);
-  }
-  74% {
-    transform: scale(0.99);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-/* The bright moment of contact */
-.ma3ak-intro-flash {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 6rem;
-  height: 6rem;
-  border-radius: 9999px;
-  background: radial-gradient(
-    circle,
-    rgba(20, 184, 166, 0.6) 0%,
-    rgba(20, 184, 166, 0) 68%
-  );
-  opacity: 0;
-  pointer-events: none;
-  animation: ma3akIntroFlash 1000ms ease-out 3400ms both;
-}
-
-@keyframes ma3akIntroFlash {
-  0% {
-    opacity: 0;
-    transform: scale(0.25);
-  }
-  35% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.8);
-  }
-}
-
-@keyframes ma3akEmbraceRing {
-  0% {
-    opacity: 0;
-    transform: scale(0.65);
-  }
-  30% {
-    opacity: 0.85;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.5);
-  }
-}
-
-.ma3ak-intro-ring {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 7rem;
-  height: 7rem;
-  border-radius: 9999px;
-  border: 2px solid rgba(20, 184, 166, 0.5);
-  pointer-events: none;
-  opacity: 0;
-  animation: ma3akEmbraceRing 1500ms cubic-bezier(0.16, 1, 0.3, 1) 3420ms both;
-}
-
-/* A single soft light sweep once the mark has settled */
-.ma3ak-intro-shine {
-  position: absolute;
-  inset: 0;
-  border-radius: 28px;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.ma3ak-intro-shine::after {
-  content: "";
-  position: absolute;
-  top: -60%;
-  left: -130%;
-  width: 55%;
-  height: 220%;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.85) 50%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  transform: rotate(16deg);
-  animation: ma3akIntroShine 1000ms ease-in-out 4300ms both;
-}
-
-@keyframes ma3akIntroShine {
-  0% {
-    left: -130%;
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.9;
-  }
-  100% {
-    left: 130%;
-    opacity: 0;
-  }
-}
-
-/* Staged welcome reveal: only the logo intro is on screen at first, then the
-   title, the subtitle, the start button and finally the page chrome. */
-.ma3ak-welcome-reveal {
-  animation: ma3akWelcomeReveal 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.ma3ak-welcome-reveal-1 {
-  animation-delay: 4000ms;
-}
-
-.ma3ak-welcome-reveal-2 {
-  animation-delay: 4700ms;
-}
-
-.ma3ak-welcome-reveal-3 {
-  animation-delay: 5800ms;
-}
-
-.ma3ak-welcome-reveal-4 {
-  animation-delay: 6900ms;
-}
-
-.ma3ak-welcome-reveal-5 {
-  animation-delay: 7600ms;
-}
-
-@keyframes ma3akWelcomeReveal {
-  0% {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (max-width: 430px) {
-  .ma3ak-logo-intro {
-    transform: scale(0.74);
-    margin: -1.6rem 0;
-  }
+  animation: ma3akScreenReveal 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ma3ak-logo-float,
   .ma3ak-enter,
   .ma3ak-enter-delay-1,
   .ma3ak-enter-delay-2,
-  .ma3ak-screen-enter,
-  .ma3ak-gentle-glow,
-  .ma3ak-orbit,
-  .ma3ak-orbit-spin,
-  .ma3ak-orbit-arm,
-  .ma3ak-orbit-upright,
-  .ma3ak-logo-intro-final,
-  .ma3ak-intro-ring,
-  .ma3ak-intro-flash,
-  .ma3ak-intro-shine::after {
-    animation: none;
-  }
-
-  .ma3ak-intro-ring,
-  .ma3ak-intro-flash {
-    opacity: 0;
-  }
-
-  .ma3ak-orbit {
-    display: none;
-  }
-
-  .ma3ak-logo-intro {
-    width: auto;
-    height: auto;
+  .ma3ak-welcome-title,
+  .ma3ak-welcome-subtitle,
+  .ma3ak-welcome-cta,
+  .ma3ak-screen-enter {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
   }
 }
 
@@ -745,7 +367,7 @@ html.theme-transition *::after {
   }
 }
 
-/* Custom Apple Health style range input */
+/* Custom sleek range slider input */
 input[type="range"].ma3ak-range {
   -webkit-appearance: none;
   appearance: none;
@@ -753,6 +375,7 @@ input[type="range"].ma3ak-range {
   border-radius: 9999px;
   background: var(--border-subtle);
   outline: none;
+  cursor: pointer;
 }
 
 input[type="range"].ma3ak-range::-webkit-slider-thumb {
@@ -763,27 +386,49 @@ input[type="range"].ma3ak-range::-webkit-slider-thumb {
   border-radius: 9999px;
   background: #FFFFFF;
   border: 2.5px solid #14B8A6;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
   cursor: pointer;
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease;
 }
 
 input[type="range"].ma3ak-range::-webkit-slider-thumb:hover {
   transform: scale(1.08);
+  box-shadow: 0 3px 10px rgba(20, 184, 166, 0.3);
+}
+
+input[type="range"].ma3ak-range::-moz-range-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--border-subtle);
+}
+
+input[type="range"].ma3ak-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 2.5px solid #14B8A6;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 input[type="range"].ma3ak-range-blue::-webkit-slider-thumb {
   border-color: #3B82F6;
 }
 
-/* Hide native number spinners for clean numeric fields */
-input[type="number"].ma3ak-no-spin::-webkit-outer-spin-button,
-input[type="number"].ma3ak-no-spin::-webkit-inner-spin-button {
+input[type="range"].ma3ak-range-blue::-moz-range-thumb {
+  border-color: #3B82F6;
+}
+
+/* Hide ugly default browser spinners on styled numeric steppers */
+input[type="number"].ma3ak-no-spinner::-webkit-inner-spin-button,
+input[type="number"].ma3ak-no-spinner::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
 
-input[type="number"].ma3ak-no-spin {
+input[type="number"].ma3ak-no-spinner {
   -moz-appearance: textfield;
   appearance: textfield;
 }
@@ -795,8 +440,8 @@ input[type="number"].ma3ak-no-spin {
 }
 
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -807,7 +452,7 @@ input[type="number"].ma3ak-no-spin {
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 9999px;
-  border: 2px solid transparent;
+  border: 1.5px solid transparent;
   background-clip: content-box;
   transition: background-color 180ms ease;
 }
@@ -820,24 +465,24 @@ input[type="number"].ma3ak-no-spin {
 
 .ma3ak-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   scrollbar-gutter: stable;
 }
 
 .ma3ak-scrollbar::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 .ma3ak-scrollbar::-webkit-scrollbar-track {
   background: transparent;
-  margin-block: 4px;
+  margin-block: 8px;
 }
 
 .ma3ak-scrollbar::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 9999px;
-  border: 2px solid transparent;
+  border: 1.5px solid transparent;
   background-clip: content-box;
 }
 
@@ -845,4 +490,8 @@ input[type="number"].ma3ak-no-spin {
   background: var(--scrollbar-thumb-hover);
   border: 1px solid transparent;
   background-clip: content-box;
+}
+
+.ma3ak-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
 }

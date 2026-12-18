@@ -15,7 +15,7 @@ import {
   WeeklyAnalysisReport,
   buildLocalWeeklyAnalysis,
   formatWeeklySummaryForClipboard,
-} from "../models/weeklyAnalysis";
+} from "../utils/weeklyAnalysis";
 
 interface WeeklySummaryModalProps {
   isOpen: boolean;

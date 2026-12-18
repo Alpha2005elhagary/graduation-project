@@ -21,10 +21,11 @@ import {
   Language,
   ScreenId,
   ThemeMode,
+  UserGenderPreference,
 } from "../types";
 import { TRANSLATIONS } from "../i18n";
-import { calculateLevelProgress } from "../models/leveling";
-import { resizeAvatarToDataUrl } from "../models/avatar";
+import { calculateLevelProgress } from "../utils/leveling";
+import { formatUserDisplayName } from "../utils/nameTitleModel";
 import { Logo } from "./Logo";
 import { ProfileLevelIcon, TIER_VISUALS } from "./ProfileLevelIcon";
 
@@ -32,6 +33,7 @@ interface SidebarLayoutProps {
   lang: Language;
   theme: ThemeMode;
   userName: string;
+  userGender?: UserGenderPreference;
   userAvatar?: string | null;
   habits: Habit[];
   bedtimeActive: boolean;
@@ -47,10 +49,49 @@ interface SidebarLayoutProps {
   children: React.ReactNode;
 }
 
+function resizeAvatarToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read_failed"));
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      if (!result) {
+        reject(new Error("empty_result"));
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSize = 240;
+          const scale = Math.min(maxSize / img.width, maxSize / img.height, 1);
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(result);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", 0.85));
+        } catch {
+          resolve(result);
+        }
+      };
+      img.onerror = () => resolve(result);
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
   lang,
   theme,
   userName,
+  userGender,
   userAvatar,
   habits,
   bedtimeActive,
@@ -66,6 +107,10 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
   children,
 }) => {
   const t = TRANSLATIONS[lang];
+  const displayName = useMemo(
+    () => formatUserDisplayName({ userName, lang, userGender }),
+    [lang, userGender, userName]
+  );
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
@@ -235,7 +280,7 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
                 className="min-w-0 flex-1 text-start rounded-xl px-1 py-0.5 cursor-pointer hover:bg-white/60 dark:hover:bg-[#182235]/60 transition-colors"
               >
                 <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                  {userName}
+                  {displayName}
                 </div>
                 <div
                   className={`text-xs font-semibold mt-0.5 tabular-nums ${tierStyle.iconColor}`}
@@ -544,7 +589,7 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
                     className="min-w-0 flex-1 text-start rounded-xl px-1 py-1 cursor-pointer"
                   >
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                      {userName}
+                      {displayName}
                     </div>
                     <div
                       className={`text-xs font-semibold mt-0.5 tabular-nums ${tierStyle.iconColor}`}

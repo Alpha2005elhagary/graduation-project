@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
   Check,
@@ -8,12 +8,24 @@ import {
   ImagePlus,
   ListChecks,
   Loader2,
+  RefreshCw,
   ScanSearch,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { Habit, HabitProofRecord, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
+import {
+  clearCachedVerifiedProofForToday,
+  compressImageToBase64,
+  computeImageHash,
+  getCachedVerifiedProofForToday,
+  hasSubmittedProofImageForHabit,
+  isQuitHabitTitle,
+  validateProofImageFile,
+  verifyHabitProof,
+} from "../services/aiService";
 
 interface ProofVerificationPanelProps {
   lang: Language;
@@ -23,51 +35,11 @@ interface ProofVerificationPanelProps {
   onSelectAllHabitProofs: () => void;
   onClearHabitProofSelection: () => void;
   onUpdateHabitProof: (habitId: string, patch: Partial<HabitProofRecord>) => void;
-}
-
-async function compressImageToDataUrl(file: File): Promise<{
-  dataUrl: string;
-  base64: string;
-  mimeType: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const rawUrl = String(reader.result ?? "");
-      const img = new Image();
-      img.onload = () => {
-        const maxDim = 1024;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          const commaIdx = rawUrl.indexOf(",");
-          resolve({
-            dataUrl: rawUrl,
-            base64: commaIdx >= 0 ? rawUrl.slice(commaIdx + 1) : rawUrl,
-            mimeType: file.type || "image/jpeg",
-          });
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const outUrl = canvas.toDataURL("image/jpeg", 0.84);
-        const commaIdx = outUrl.indexOf(",");
-        resolve({
-          dataUrl: outUrl,
-          base64: commaIdx >= 0 ? outUrl.slice(commaIdx + 1) : outUrl,
-          mimeType: "image/jpeg",
-        });
-      };
-      img.onerror = () => reject(new Error("Invalid image file"));
-      img.src = rawUrl;
-    };
-    reader.onerror = () => reject(new Error("Could not read image file"));
-    reader.readAsDataURL(file);
-  });
+  onAutoCompleteHabit?: (
+    habit: Habit,
+    reason: string,
+    bonusPoints?: number
+  ) => void;
 }
 
 function extractBase64Parts(dataUrl: string): {
@@ -89,12 +61,29 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
   onSelectAllHabitProofs,
   onClearHabitProofSelection,
   onUpdateHabitProof,
+  onAutoCompleteHabit,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === "ar";
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [habitErrors, setHabitErrors] = useState<Record<string, string>>({});
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const objectUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const urls = objectUrlsRef.current;
+    return () => {
+      urls.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // Ignore revoke errors
+        }
+      });
+      urls.clear();
+    };
+  }, []);
 
   const proofByHabitId = useMemo(() => {
     const map = new Map<string, HabitProofRecord>();
@@ -123,35 +112,68 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
     (item) => item.proof.status === "verified"
   ).length;
 
+  const isAnyBusy = verifyingId !== null || uploadingId !== null;
+
   const handleFileChange = async (
     habit: Habit,
     file: File | undefined
   ) => {
-    if (!file) return;
+    if (!file || isAnyBusy) return;
     setHabitErrors((prev) => {
       const next = { ...prev };
       delete next[habit.id];
       return next;
     });
+
+    const validationError = validateProofImageFile(file, lang);
+    if (validationError) {
+      setHabitErrors((prev) => ({
+        ...prev,
+        [habit.id]: validationError,
+      }));
+      return;
+    }
+
+    setUploadingId(habit.id);
     try {
-      const compressed = await compressImageToDataUrl(file);
+      const compressed = await compressImageToBase64(file, lang);
+      const imageHash = computeImageHash(compressed.base64);
+      if (hasSubmittedProofImageForHabit(habit.id, imageHash)) {
+        setHabitErrors((prev) => ({
+          ...prev,
+          [habit.id]: t.habits.proof.duplicateImageError,
+        }));
+        return;
+      }
+
+      clearCachedVerifiedProofForToday(habit.id);
       onUpdateHabitProof(habit.id, {
         imageDataUrl: compressed.dataUrl,
+        imageHash,
         status: "pending",
+        matchScore: undefined,
         aiConfidence: undefined,
         aiFeedback: undefined,
         detectedItems: undefined,
         verifiedAt: undefined,
+        visionVerifiedBadge: false,
       });
-    } catch {
+    } catch (err) {
       setHabitErrors((prev) => ({
         ...prev,
-        [habit.id]: t.habits.proof.errorGeneric,
+        [habit.id]:
+          err instanceof Error && err.message
+            ? err.message
+            : t.habits.proof.errorGeneric,
       }));
+    } finally {
+      setUploadingId(null);
     }
   };
 
   const handleRemovePhoto = (habitId: string) => {
+    if (isAnyBusy) return;
+    clearCachedVerifiedProofForToday(habitId);
     setHabitErrors((prev) => {
       const next = { ...prev };
       delete next[habitId];
@@ -159,11 +181,14 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
     });
     onUpdateHabitProof(habitId, {
       imageDataUrl: undefined,
+      imageHash: undefined,
       status: "pending",
+      matchScore: undefined,
       aiConfidence: undefined,
       aiFeedback: undefined,
       detectedItems: undefined,
       verifiedAt: undefined,
+      visionVerifiedBadge: false,
     });
   };
 
@@ -171,11 +196,45 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
     habit: Habit,
     proof: HabitProofRecord
   ) => {
+    if (isAnyBusy || proof.status === "verified") {
+      return;
+    }
+
     if (!proof.imageDataUrl) {
       setHabitErrors((prev) => ({
         ...prev,
         [habit.id]: t.habits.proof.errorNoImage,
       }));
+      return;
+    }
+
+    const { base64, mimeType } = extractBase64Parts(proof.imageDataUrl);
+    const imageHash = computeImageHash(base64);
+    if (hasSubmittedProofImageForHabit(habit.id, imageHash)) {
+      setHabitErrors((prev) => ({
+        ...prev,
+        [habit.id]: t.habits.proof.duplicateImageError,
+      }));
+      return;
+    }
+
+    const cachedToday = getCachedVerifiedProofForToday(habit.id);
+    const cachedScore = cachedToday?.matchScore ?? cachedToday?.confidence ?? 0;
+    if (cachedToday && cachedToday.verified === true && cachedScore >= 80) {
+      onUpdateHabitProof(habit.id, {
+        status: "verified",
+        imageHash,
+        matchScore: cachedScore,
+        aiConfidence: cachedScore,
+        aiFeedback: cachedToday.reason,
+        detectedItems: cachedToday.modelUsed ? [cachedToday.modelUsed] : [],
+        visionVerifiedBadge: true,
+        verifiedAt: new Date().toLocaleTimeString(
+          isAr ? "ar-EG" : "en-US",
+          { hour: "2-digit", minute: "2-digit" }
+        ),
+      });
+      onAutoCompleteHabit?.(habit, cachedToday.reason, 1);
       return;
     }
 
@@ -187,57 +246,44 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
     });
 
     try {
-      const { base64, mimeType } = extractBase64Parts(proof.imageDataUrl);
       const habitTitle = isAr ? habit.nameAr : habit.nameEn;
-      const habitTypeText =
-        habit.type === "quit" ? t.habits.quitTag : t.habits.buildTag;
-      const habitCategoryText = t.habits.categories[habit.category];
-      const requirementNote = `${habitTypeText} · ${habitCategoryText}`;
+      const effectiveHabitType = isQuitHabitTitle(habit.type, habitTitle)
+        ? "quit"
+        : "build";
 
-      const res = await fetch("/api/habits/verify-proof", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          taskTitle: habitTitle,
-          requirementNote,
-          imageBase64: base64,
-          mimeType,
-          lang,
-        }),
-      });
+      const result = await verifyHabitProof(
+        base64,
+        mimeType,
+        habitTitle,
+        lang,
+        effectiveHabitType,
+        habit.id
+      );
 
-      const data = (await res.json()) as {
-        verified?: boolean;
-        confidence?: number;
-        feedback?: string;
-        detectedItems?: string[];
-        error?: string;
-      };
-
-      if (!res.ok) {
-        throw new Error(data.error || t.habits.proof.errorGeneric);
-      }
-
-      const verified = Boolean(data.verified);
-      const confidence =
-        typeof data.confidence === "number"
-          ? Math.max(0, Math.min(100, Math.round(data.confidence)))
-          : verified
-          ? 90
-          : 35;
+      const matchScore = result.matchScore ?? result.confidence ?? 0;
+      const isTrulyVerified = result.verified === true && matchScore >= 80;
 
       onUpdateHabitProof(habit.id, {
-        status: verified ? "verified" : "rejected",
-        aiConfidence: confidence,
-        aiFeedback: data.feedback ?? "",
-        detectedItems: Array.isArray(data.detectedItems)
-          ? data.detectedItems
-          : [],
+        status: isTrulyVerified ? "verified" : "rejected",
+        imageHash: result.imageHash ?? imageHash,
+        matchScore,
+        aiConfidence: matchScore,
+        aiFeedback: result.reason,
+        detectedItems: result.modelUsed ? [result.modelUsed] : [],
+        visionVerifiedBadge: isTrulyVerified,
         verifiedAt: new Date().toLocaleTimeString(
-          isAr ? "ar" : "en-US",
-          { hour: "2-digit", minute: "2-digit", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+          isAr ? "ar-EG" : "en-US",
+          { hour: "2-digit", minute: "2-digit" }
         ),
       });
+
+      if (isTrulyVerified) {
+        onAutoCompleteHabit?.(
+          habit,
+          result.reason,
+          result.bonusPoints ?? 1
+        );
+      }
     } catch (err) {
       setHabitErrors((prev) => ({
         ...prev,
@@ -374,8 +420,19 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
           <div className="space-y-4">
             {selectedEntries.map(({ habit, proof }) => {
               const isVerifying = verifyingId === habit.id;
+              const isUploading = uploadingId === habit.id;
               const err = habitErrors[habit.id];
               const habitName = isAr ? habit.nameAr : habit.nameEn;
+              const displayScore =
+                typeof proof.matchScore === "number"
+                  ? proof.matchScore
+                  : proof.aiConfidence;
+              const isLowConfidence =
+                typeof displayScore === "number" &&
+                displayScore < 80 &&
+                proof.status !== "verified";
+              const needsRetryAction =
+                proof.status === "rejected" || isLowConfidence || Boolean(err);
 
               return (
                 <article
@@ -436,17 +493,31 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
                           </span>
                         )}
 
-                        {typeof proof.aiConfidence === "number" && (
+                        {typeof displayScore === "number" && (
                           <>
                             <span className="text-slate-300 dark:text-slate-600">
                               ·
                             </span>
-                            <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                              {t.habits.proof.confidenceLabel}{" "}
-                              {proof.aiConfidence}%
+                            <span
+                              className={`tabular-nums font-bold ${
+                                proof.status === "rejected"
+                                  ? "text-rose-600 dark:text-rose-400"
+                                  : "text-slate-500 dark:text-slate-400"
+                              }`}
+                            >
+                              {displayScore}% {t.habits.proof.matchWord}
                             </span>
                           </>
                         )}
+
+                        {proof.status === "verified" &&
+                          (proof.visionVerifiedBadge ||
+                            (displayScore ?? 0) >= 80) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 text-[11px] font-bold text-[#0F766E] dark:text-teal-300">
+                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                              <span>{t.habits.proof.visionVerifiedBadge}</span>
+                            </span>
+                          )}
                       </div>
 
                       <h4 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -459,10 +530,14 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => fileInputRefs.current[habit.id]?.click()}
-                        disabled={isVerifying}
+                        disabled={isAnyBusy}
                         className="min-h-[42px] px-4 py-2 rounded-xl border border-[#14B8A6]/60 bg-teal-50/70 dark:bg-teal-950/30 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-xs sm:text-sm font-bold text-[#0F766E] dark:text-teal-300 inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors"
                       >
-                        <ImagePlus className="w-4 h-4 shrink-0" />
+                        {isUploading ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        ) : (
+                          <ImagePlus className="w-4 h-4 shrink-0" />
+                        )}
                         <span>
                           {proof.imageDataUrl
                             ? t.habits.proof.changePhotoBtn
@@ -474,7 +549,7 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRemovePhoto(habit.id)}
-                          disabled={isVerifying}
+                          disabled={isAnyBusy}
                           aria-label={t.habits.proof.deletePhotoBtn}
                           title={t.habits.proof.deletePhotoBtn}
                           className="min-h-[42px] px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors"
@@ -486,7 +561,11 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
 
                       <button
                         type="button"
-                        disabled={isVerifying || !proof.imageDataUrl}
+                        disabled={
+                          isAnyBusy ||
+                          !proof.imageDataUrl ||
+                          proof.status === "verified"
+                        }
                         onClick={() => void handleVerifyWithCV(habit, proof)}
                         className="min-h-[42px] px-4 py-2 rounded-xl bg-[#3B82F6] hover:bg-blue-600 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                       >
@@ -520,16 +599,38 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
                     </div>
                   )}
 
-                  {/* Computer Vision Verification Feedback */}
-                  {proof.aiFeedback && (
+                  {/* Prominent Red Rejection Banner or Computer Vision Verification Feedback */}
+                  {(proof.status === "rejected" || proof.aiFeedback) && (
                     <div
+                      role={proof.status === "rejected" ? "alert" : "status"}
+                      data-testid={`panel-proof-feedback-${habit.id}`}
                       className={`rounded-xl border p-3.5 space-y-2 text-xs leading-relaxed ${
                         proof.status === "verified"
                           ? "bg-teal-50/70 dark:bg-teal-950/30 border-teal-200/80 dark:border-teal-800/60 text-slate-700 dark:text-slate-200"
-                          : "bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-800/60 text-slate-700 dark:text-slate-200"
+                          : "bg-rose-50 dark:bg-rose-950/45 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-100"
                       }`}
                     >
-                      <p className="font-medium">{proof.aiFeedback}</p>
+                      {proof.status === "rejected" && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-rose-200/80 dark:border-rose-800/60">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-rose-700 dark:text-rose-300">
+                            <ShieldAlert className="w-4 h-4 shrink-0" />
+                            <span>{t.habits.proof.rejectedResultTitle}</span>
+                          </span>
+                          {typeof displayScore === "number" && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/60 border border-rose-300 dark:border-rose-700 font-bold text-rose-700 dark:text-rose-200 tabular-nums">
+                              {displayScore}% {t.habits.proof.matchWord}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {proof.aiFeedback && (
+                        <p className="font-medium">{proof.aiFeedback}</p>
+                      )}
+                      {isLowConfidence && (
+                        <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                          {t.habits.proof.lowConfidenceHint}
+                        </p>
+                      )}
                       {proof.detectedItems && proof.detectedItems.length > 0 && (
                         <div className="flex items-start gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/60 dark:border-slate-700/50">
                           <Eye className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#3B82F6]" />
@@ -549,6 +650,33 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
                     >
                       {err}
                     </p>
+                  )}
+
+                  {/* Explicit Retry Bar on Failure or Low Confidence (< 70%) */}
+                  {needsRetryAction && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={isAnyBusy}
+                        onClick={() => fileInputRefs.current[habit.id]?.click()}
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5 text-[#14B8A6]" />
+                        <span>{t.habits.proof.retryUploadBtn}</span>
+                      </button>
+
+                      {proof.imageDataUrl && proof.status !== "verified" && (
+                        <button
+                          type="button"
+                          disabled={isAnyBusy}
+                          onClick={() => void handleVerifyWithCV(habit, proof)}
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>{t.habits.proof.retryVerifyBtn}</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </article>
               );

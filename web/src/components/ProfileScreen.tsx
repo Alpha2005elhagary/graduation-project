@@ -22,18 +22,18 @@ import {
   TrophyId,
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { calculateLevelProgress } from "../utils/leveling";
-import { resizeAvatarToDataUrl } from "../utils/avatar";
-import { evaluateTrophies } from "../utils/trophies";
+import { calculateLevelProgress } from "../models/leveling";
+import { resizeAvatarToDataUrl } from "../models/avatar";
+import { evaluateTrophies } from "../models/trophies";
 import {
   ExportRangeDays,
   computeExportSummary,
   downloadHabitsCsv,
-} from "../utils/exportCsv";
+} from "../models/exportCsv";
 import {
   buildLocalProgressReport,
   generateProgressReport,
-} from "../utils/progressAnalysis";
+} from "../models/progressAnalysis";
 import { ProfileLevelIcon, TIER_VISUALS } from "./ProfileLevelIcon";
 import { LevelStatusCard } from "./LevelStatusCard";
 import { TrophiesSection } from "./TrophiesSection";

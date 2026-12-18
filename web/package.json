@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/*.test.ts",
+    "test": "tsx --test src/models/*.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:browserless": "playwright test --project=browserless"
   },

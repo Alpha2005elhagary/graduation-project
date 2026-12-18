@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { Habit, HabitCheckIn, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { formatCheckInTime, getTodayDateKey, toCairoDateKey } from "../utils/timezone";
+import { formatCheckInTime, getTodayDateKey, toCairoDateKey } from "../models/timezone";
 
 interface HabitCalendarProps {
   lang: Language;

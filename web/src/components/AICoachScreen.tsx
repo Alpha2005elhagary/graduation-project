@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { ChatMessage, Habit, Language } from "../types";
 import { TRANSLATIONS } from "../i18n";
-import { formatChatTimestamp } from "../utils/timezone";
+import { formatChatTimestamp } from "../models/timezone";
 
 // Message ids must be stable: a saved chat keeps them, and deleting one bubble
 // must never remove another.

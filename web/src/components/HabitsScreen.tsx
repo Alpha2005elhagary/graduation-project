@@ -29,8 +29,8 @@ import {
   Language,
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { formatTimeDisplay } from "../utils/notifications";
-import { getTodayDateKey as getTodayDateKeyTZ } from "../utils/timezone";
+import { formatTimeDisplay } from "../models/notifications";
+import { getTodayDateKey as getTodayDateKeyTZ } from "../models/timezone";
 import { HabitCalendar } from "./HabitCalendar";
 import {
   HabitDetailsModal,

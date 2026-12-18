@@ -40,7 +40,7 @@ import {
   dispatchBrowserNotification,
   ensureHabitReminders,
   playGentleChime,
-} from "./utils/notifications";
+} from "./models/notifications";
 import { ConfettiBurst } from "./components/ConfettiBurst";
 import { FirstTimeGuideModal } from "./components/FirstTimeGuideModal";
 import {
@@ -51,10 +51,10 @@ import { computeHabitMilestones } from "./components/HabitMilestones";
 import {
   scoreReflectionLocally,
   toReflectionDateKey,
-} from "./utils/reflectionSentiment";
-import { evaluateTrophies } from "./utils/trophies";
-import { INITIAL_BEDTIME_SETTINGS, isBedtimeModeActive } from "./utils/bedtime";
-import { formatTime, getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "./utils/timezone";
+} from "./models/reflectionSentiment";
+import { evaluateTrophies } from "./models/trophies";
+import { INITIAL_BEDTIME_SETTINGS, isBedtimeModeActive } from "./models/bedtime";
+import { formatTime, getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "./models/timezone";
 import {
   consumeOAuthRedirect,
   getStoredProfile,

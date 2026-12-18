@@ -29,7 +29,7 @@ import { TRANSLATIONS } from "../i18n";
 import {
   buildLocalWeeklySentiment,
   toReflectionDateKey,
-} from "../utils/reflectionSentiment";
+} from "../models/reflectionSentiment";
 
 interface DailyReflectionProps {
   lang: Language;

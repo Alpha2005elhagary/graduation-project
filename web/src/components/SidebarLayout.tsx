@@ -23,8 +23,8 @@ import {
   ThemeMode,
 } from "../types";
 import { TRANSLATIONS } from "../i18n";
-import { calculateLevelProgress } from "../utils/leveling";
-import { resizeAvatarToDataUrl } from "../utils/avatar";
+import { calculateLevelProgress } from "../models/leveling";
+import { resizeAvatarToDataUrl } from "../models/avatar";
 import { Logo } from "./Logo";
 import { ProfileLevelIcon, TIER_VISUALS } from "./ProfileLevelIcon";
 

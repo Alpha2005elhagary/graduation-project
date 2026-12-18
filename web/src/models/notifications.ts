@@ -8,7 +8,6 @@ import {
   SmartNotification,
 } from "../types";
 import { formatStreakDays } from "../i18n";
-import { formatTime, getUserTimeZone, getCurrentHour } from "./timezone";
 
 export const DEFAULT_TIME_FOR_PERIOD: Record<PeakPeriod, string> = {
   morning: "07:30",
@@ -69,7 +68,6 @@ export function createDefaultReminderForHabit(habit: Habit): HabitReminder {
   const existing = DEFAULT_HABIT_REMINDERS.find((r) => r.habitId === habit.id);
   if (existing) return existing;
 
-  // Back to the fixed defaults the user asked for.
   const isQuit = habit.type === "quit";
   return {
     habitId: habit.id,
@@ -96,10 +94,9 @@ export function formatTimeDisplay(time: string, lang: Language): string {
 
   const date = new Date();
   date.setHours(h, m, 0, 0);
-  return date.toLocaleTimeString(lang === "ar" ? "ar" : "en-US", {
+  return date.toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: getUserTimeZone(),
   });
 }
 
@@ -110,10 +107,9 @@ export function buildSmartNotification(
   lang: Language
 ): SmartNotification {
   const now = new Date();
-  const triggeredAt = now.toLocaleTimeString(lang === "ar" ? "ar" : "en-US", {
+  const triggeredAt = now.toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: getUserTimeZone(),
   });
 
   const lastCheckIn = habit.checkIns[0];
@@ -182,7 +178,7 @@ export function getNextUpcomingReminder(
   if (!settings.globalEnabled) return null;
 
   const now = new Date();
-  const nowMinutes = getCurrentHour() * 60 + now.getMinutes();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
   let best: { habit: Habit; reminder: HabitReminder; minutesUntil: number } | null = null;
 

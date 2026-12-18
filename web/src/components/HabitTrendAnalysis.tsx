@@ -19,7 +19,7 @@ import { TRANSLATIONS } from "../i18n";
 import {
   DailyMoodSuccessPoint,
   buildHabitTrendAnalysis,
-} from "../utils/habitTrendCorrelation";
+} from "../models/habitTrendCorrelation";
 
 interface HabitTrendAnalysisProps {
   lang: Language;

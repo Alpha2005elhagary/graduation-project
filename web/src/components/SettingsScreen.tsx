@@ -32,7 +32,7 @@ import {
   DEFAULT_TIME_FOR_PERIOD,
   createDefaultReminderForHabit,
   inferPeakPeriodFromTime,
-} from "../utils/notifications";
+} from "../models/notifications";
 
 interface SettingsScreenProps {
   lang: Language;

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { BadgeTierId, Habit, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { calculateLevelProgress } from "../utils/leveling";
+import { calculateLevelProgress } from "../models/leveling";
 
 interface LevelStatusCardProps {
   lang: Language;

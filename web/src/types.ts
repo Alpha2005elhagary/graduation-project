@@ -311,3 +311,21 @@ export interface ProgressAnalysisReport {
   aiGenerated: boolean;
 }
 
+
+export type UserGender = "male" | "female";
+export type UserGenderPreference = "auto" | UserGender;
+
+export type CoachPersona =
+  | "funny_best_friend"
+  | "supportive_friend"
+  | "strict_sergeant"
+  | "calm_mentor"
+  | "hype_partner";
+
+export type CoachVoiceId =
+  | "Puck"
+  | "Fenrir"
+  | "Charon"
+  | "Aoede"
+  | "Kore"
+  | "Zephyr";

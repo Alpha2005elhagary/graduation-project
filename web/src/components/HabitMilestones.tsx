@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Habit, Language } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
-import { formatCheckInTime } from "../utils/timezone";
+import { formatCheckInTime } from "../models/timezone";
 
 export const MILESTONE_THRESHOLDS = [25, 50, 75, 100] as const;
 

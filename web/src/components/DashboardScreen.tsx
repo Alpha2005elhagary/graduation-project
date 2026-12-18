@@ -28,7 +28,7 @@ import {
 } from "../types";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
 import { Mindfulness } from "./Mindfulness";
-import { getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "../utils/timezone";
+import { getCurrentHour, getTodayDateKey as getTodayDateKeyTZ, useTimeZone } from "../models/timezone";
 
 interface DashboardScreenProps {
   lang: Language;

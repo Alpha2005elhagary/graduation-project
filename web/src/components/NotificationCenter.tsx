@@ -17,7 +17,7 @@ import {
   SmartNotification,
 } from "../types";
 import { TRANSLATIONS } from "../i18n";
-import { formatTimeDisplay, getNextUpcomingReminder } from "../utils/notifications";
+import { formatTimeDisplay, getNextUpcomingReminder } from "../models/notifications";
 
 interface SmartReminderToastProps {
   lang: Language;

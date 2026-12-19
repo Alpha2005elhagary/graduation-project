@@ -47,7 +47,7 @@ public sealed class ReflectionService : IReflectionService
                 reflection.SentimentScore is null ? null : (short)reflection.SentimentScore);
 
             r.Id = Guid.TryParse(reflection.Id, out var rid) ? rid : r.Id;
-            r.LoggedAt = DateTimeOffset.TryParse(reflection.Timestamp, out var ts) ? ts : _clock.UtcNow;
+            r.LoggedAt = DateTimeOffset.TryParse(reflection.Timestamp, out var ts) ? ts.ToUniversalTime() : _clock.UtcNow;
 
             _db.Reflections.Add(r);
             await _db.SaveChangesAsync(ct);

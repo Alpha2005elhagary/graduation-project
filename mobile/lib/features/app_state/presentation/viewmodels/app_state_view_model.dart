@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../../core/notifications/local_notifications.dart';
 import '../../../../core/utils/cairo_date.dart';
 import '../../domain/entities/app_state.dart';
 import '../../domain/usecases/load_state_usecase.dart';
@@ -15,11 +16,15 @@ class AppStateViewModel extends ChangeNotifier {
   AppStateViewModel({
     required LoadStateUseCase loadState,
     required SaveStateUseCase saveState,
+    bool Function()? isArabic,
   })  : _loadState = loadState,
-        _saveState = saveState;
+        _saveState = saveState,
+        _isArabic = isArabic;
 
   final LoadStateUseCase _loadState;
   final SaveStateUseCase _saveState;
+  final bool Function()? _isArabic;
+  Timer? _notificationDebounce;
 
   AppState _state = const AppState();
   bool _loading = false;
@@ -41,6 +46,14 @@ class AppStateViewModel extends ChangeNotifier {
     try {
       _state = await _loadState() ?? const AppState();
       _loaded = true;
+      // Re-schedule reminders every time the app starts so they keep firing
+      // while the app is closed, even after an update or reboot.
+      _syncSystemNotifications();
+      unawaited(LocalNotifications.syncReminders(
+        settings: _state.notificationSettings,
+        habits: _state.habits,
+        arabic: _isArabic?.call() ?? true,
+      ));
     } on ApiException catch (e) {
       _error = e.message;
     } catch (_) {
@@ -130,6 +143,31 @@ class AppStateViewModel extends ChangeNotifier {
     ));
   }
 
+  void renameHabit(String habitId, {required String nameAr, String? nameEn}) {
+    _update(_state.copyWith(
+      habits: _state.habits
+          .map((Habit h) => h.id == habitId
+              ? h.copyWith(
+                  nameAr: nameAr.trim().isEmpty ? h.nameAr : nameAr.trim(),
+                  nameEn: (nameEn == null || nameEn.trim().isEmpty) ? h.nameEn : nameEn.trim(),
+                )
+              : h)
+          .toList(growable: false),
+    ));
+  }
+
+  /// Stores or replaces a camera proof record for a habit.
+  void saveHabitProof(Map<String, dynamic> proof) {
+    final String habitId = (proof['habitId'] ?? '').toString();
+    if (habitId.isEmpty) return;
+    final List<Map<String, dynamic>> next = _state.habitProofs
+        .where((Map<String, dynamic> p) => (p['habitId'] ?? '').toString() != habitId)
+        .map((Map<String, dynamic> p) => Map<String, dynamic>.from(p))
+        .toList();
+    next.add(Map<String, dynamic>.from(proof));
+    _update(_state.copyWith(habitProofs: next));
+  }
+
   /// Logs today's outcome for a habit. Calling it again with the same outcome
   /// removes today's entry (undo). Returns the recorded outcome or null.
   String? checkIn(String habitId, String outcome) {
@@ -201,6 +239,29 @@ class AppStateViewModel extends ChangeNotifier {
     ));
   }
 
+  void updateTask(
+    String taskId, {
+    String? scheduledTime,
+    bool clearScheduledTime = false,
+    int? durationMinutes,
+  }) {
+    _update(_state.copyWith(
+      tasks: _state.tasks.map((TaskItem t) {
+        if (t.id != taskId) return t;
+        return TaskItem(
+          id: t.id,
+          titleAr: t.titleAr,
+          titleEn: t.titleEn,
+          durationMinutes: durationMinutes ?? t.durationMinutes,
+          scheduledTime: clearScheduledTime ? null : (scheduledTime ?? t.scheduledTime),
+          completed: t.completed,
+          category: t.category,
+          subTasks: t.subTasks,
+        );
+      }).toList(growable: false),
+    ));
+  }
+
   void toggleSubTask(String taskId, String subTaskId) {
     _update(_state.copyWith(
       tasks: _state.tasks.map((TaskItem t) {
@@ -268,6 +329,42 @@ class AppStateViewModel extends ChangeNotifier {
     ));
   }
 
+  /// Adds or updates the daily reminder time for a habit.
+  void setReminderTime(String habitId, String time) {
+    final NotificationSettings current = _state.notificationSettings;
+    final List<HabitReminder> next = List<HabitReminder>.from(current.reminders);
+    final int index = next.indexWhere((HabitReminder r) => r.habitId == habitId);
+    if (index >= 0) {
+      final HabitReminder old = next[index];
+      next[index] = HabitReminder(
+        habitId: old.habitId,
+        enabled: true,
+        peakPeriod: old.peakPeriod,
+        time: time,
+        smartAdaptive: old.smartAdaptive,
+      );
+    } else {
+      next.add(HabitReminder(
+        habitId: habitId,
+        enabled: true,
+        peakPeriod: 'evening',
+        time: time,
+        smartAdaptive: true,
+      ));
+    }
+    _update(_state.copyWith(
+      notificationSettings: NotificationSettings(
+        globalEnabled: current.globalEnabled,
+        browserPushEnabled: current.browserPushEnabled,
+        soundEnabled: current.soundEnabled,
+        reminders: next,
+      ),
+    ));
+  }
+
+  Future<bool> sendTestNotification() =>
+      LocalNotifications.showTestNotification(arabic: _isArabic?.call() ?? true);
+
   void setNotificationPref({bool? globalEnabled, bool? soundEnabled}) {
     final NotificationSettings current = _state.notificationSettings;
     _update(_state.copyWith(
@@ -282,14 +379,29 @@ class AppStateViewModel extends ChangeNotifier {
 
   void setBedtimeEnabled(bool enabled) {
     final BedtimeSettings current = _state.bedtimeSettings;
+    setBedtimeSettings(
+      enabled: enabled,
+      manualOverride: current.manualOverride,
+    );
+  }
+
+  void setBedtimeSettings({
+    bool? enabled,
+    String? startTime,
+    String? endTime,
+    bool? muteNonEmergency,
+    bool? warmTintEnabled,
+    String? manualOverride,
+  }) {
+    final BedtimeSettings current = _state.bedtimeSettings;
     _update(_state.copyWith(
       bedtimeSettings: BedtimeSettings(
-        enabled: enabled,
-        startTime: current.startTime,
-        endTime: current.endTime,
-        muteNonEmergency: current.muteNonEmergency,
-        warmTintEnabled: current.warmTintEnabled,
-        manualOverride: current.manualOverride,
+        enabled: enabled ?? current.enabled,
+        startTime: startTime ?? current.startTime,
+        endTime: endTime ?? current.endTime,
+        muteNonEmergency: muteNonEmergency ?? current.muteNonEmergency,
+        warmTintEnabled: warmTintEnabled ?? current.warmTintEnabled,
+        manualOverride: manualOverride ?? current.manualOverride,
       ),
     ));
   }
@@ -306,7 +418,15 @@ class AppStateViewModel extends ChangeNotifier {
     _error = null;
     _saveError = null;
     _dirty = false;
+    _notificationDebounce?.cancel();
+    unawaited(LocalNotifications.cancelAll());
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _notificationDebounce?.cancel();
+    super.dispose();
   }
 
   // ---------------------------------------------------------------- helpers
@@ -314,6 +434,23 @@ class AppStateViewModel extends ChangeNotifier {
     _state = next;
     notifyListeners();
     _persist();
+    _syncSystemNotifications();
+  }
+
+  void _syncSystemNotifications() {
+    _notificationDebounce?.cancel();
+    _notificationDebounce = Timer(const Duration(milliseconds: 500), () {
+      final bool arabic = _isArabic?.call() ?? true;
+      unawaited(LocalNotifications.syncReminders(
+        settings: _state.notificationSettings,
+        habits: _state.habits,
+        arabic: arabic,
+      ));
+      unawaited(LocalNotifications.showSmartNotifications(
+        _state.notifications,
+        arabic: arabic,
+      ));
+    });
   }
 
   bool _saving = false;

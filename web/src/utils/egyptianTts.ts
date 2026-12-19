@@ -27,11 +27,11 @@ export function getVoiceFallbackChain(voiceId: CoachVoiceId): CoachVoiceId[] {
 
 /**
  * Native Cairo Egyptian (ar-EG) prebuilt voices in Gemini Live API (`gemini-4-live`)
- * for improved non-Tarek voices, while keeping `Fenrir` (طارق) preserved as requested.
+ * for every Arabic coach voice, including Fenrir (طارق).
  */
 const NATIVE_EGYPTIAN_LIVE_VOICE_MAP: Record<CoachVoiceId, string> = {
   Puck: "ar-eg-commercial-1", // 29yo male, Egyptian Arabic, resonant & witty (أطلس)
-  Fenrir: "Fenrir", // Preserved as requested (طارق)
+  Fenrir: "ar-eg-podcaster-6", // Egyptian Arabic male, bold & energetic (طارق)
   Charon: "ar-eg-podcaster-3", // 45yo male, Egyptian Arabic, deep & calm (حكيم)
   Aoede: "ar-eg-podcaster-7", // 34yo female, Egyptian Arabic, warm & engaging (سلمى)
   Kore: "ar-eg-csagent-2", // 36yo female, Egyptian Arabic, clear & friendly (نور)
@@ -54,9 +54,6 @@ export function getLiveVoiceFallbackChain(
 ): string[] {
   if (!isArabic) {
     return getVoiceFallbackChain(voiceId);
-  }
-  if (voiceId === "Fenrir") {
-    return ["Fenrir", "ar-eg-podcaster-6", "Puck"];
   }
   if (isFemaleCoachVoice(voiceId)) {
     const primary = NATIVE_EGYPTIAN_LIVE_VOICE_MAP[voiceId];

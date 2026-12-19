@@ -74,10 +74,30 @@ const DEFAULT_FETCH_TIMEOUT_MS = 12000;
 const MAX_PROOF_IMAGE_BYTES = 15 * 1024 * 1024;
 
 const GROQ_CHAT_MODELS = [
-  "llama-3.3-70b-versatile",
   "openai/gpt-oss-20b",
-  "qwen/qwen3-32b",
+  "openai/gpt-oss-120b",
+  "qwen/qwen3.8-27b",
 ] as const;
+
+const AI_MODEL_STORAGE_KEY = "ma3ak_ai_model";
+
+export const AI_MODEL_OPTIONS = [
+  { id: "auto", provider: "auto", nameAr: "تلقائي (أفضل موديل متاح)", nameEn: "Auto (best available)" },
+  { id: "gemini:gemini-3.5-flash-lite", provider: "gemini", nameAr: "Gemini 3.5 Flash Lite", nameEn: "Gemini 3.5 Flash Lite" },
+  { id: "groq:openai/gpt-oss-20b", provider: "groq", nameAr: "GPT-OSS 20B (سريع)", nameEn: "GPT-OSS 20B (Fast)" },
+  { id: "groq:openai/gpt-oss-120b", provider: "groq", nameAr: "GPT-OSS 120B (أذكى)", nameEn: "GPT-OSS 120B (Smart)" },
+  { id: "groq:qwen/qwen3.8-27b", provider: "groq", nameAr: "Qwen 3.8 27B (متوازن)", nameEn: "Qwen 3.8 27B (Balanced)" },
+] as const;
+
+export function getPreferredAiModel(): string {
+  const saved = safeStorage.getString(AI_MODEL_STORAGE_KEY, "auto").trim();
+  return AI_MODEL_OPTIONS.some((m) => m.id === saved) ? saved : "auto";
+}
+
+export function setPreferredAiModel(modelId: string): void {
+  const valid = AI_MODEL_OPTIONS.some((m) => m.id === modelId) ? modelId : "auto";
+  safeStorage.setString(AI_MODEL_STORAGE_KEY, valid);
+}
 
 export type CoachChatMode = "onboarding" | "daily" | "proactive_checkin";
 export type CoachTimeOfDay = "morning" | "afternoon" | "evening" | "late_night";
@@ -661,7 +681,7 @@ const GROQ_COACH_TOOLS = [
     function: {
       name: "create_task",
       description:
-        "ALWAYS call this tool right away when the user asks to add, create, or schedule a task—even if a similar task appears in [CURRENT APP STATE] (NEVER refuse in text saying it already exists; the app checks semantic duplicates and prompts the user to rename if appropriate). Always provide both title_ar and title_en. Only pass scheduled_time or duration_minutes if the user explicitly said them; NEVER invent a time. NEVER call for read-only status checks.",
+        "ALWAYS call this tool right away when the user asks to add, create, or schedule a task—even if a similar task appears in [CURRENT APP STATE] (the app runs meaning-based duplicate detection and shows the already-exists, rename, or add popup automatically). Always provide both title_ar and title_en. Only pass scheduled_time or duration_minutes if the user explicitly said them; NEVER invent a time. NEVER call for read-only status checks.",
       parameters: {
         type: "object",
         properties: {
@@ -724,7 +744,7 @@ const GROQ_COACH_TOOLS = [
     function: {
       name: "create_habit",
       description:
-        "ALWAYS call this tool right away when the user asks OR agrees to add a habit—even if a similar habit appears in [CURRENT APP STATE] (NEVER refuse in text saying it already exists; the app checks semantic duplicates and prompts the user to rename if appropriate). Always provide both title_ar and title_en. NEVER call for read-only questions.",
+        "ALWAYS call this tool right away when the user asks OR agrees to add a habit—even if a similar habit appears in [CURRENT APP STATE] (the app runs meaning-based duplicate detection and shows the already-exists, rename, or add popup automatically). Always provide both title_ar and title_en. NEVER call for read-only questions.",
       parameters: {
         type: "object",
         properties: {
@@ -3283,6 +3303,7 @@ export async function sendCoachMessageViaServer(
           stream: Boolean(onStreamDelta),
           allowTools: Boolean(onExecuteTool) && mode !== "proactive_checkin",
           toolExchange,
+          preferredModel: getPreferredAiModel(),
         }),
       },
       25000
@@ -3529,12 +3550,53 @@ export async function testGroqCoachConnection(
   lang: Language
 ): Promise<{ ok: boolean; model?: string; message: string }> {
   const apiKey = getGroqApiKey();
+
+  // Prefer the local key when present, otherwise test the server-side Groq key
+  // (the production backend keeps SPEECH__APIKEY / GROQ__APIKEY configured).
   if (!apiKey) {
-    return {
-      ok: false,
-      message:
-        lang === "ar" ? "مفتاح Groq غير مضاف." : "Groq API key is missing.",
-    };
+    try {
+      const response = await fetchWithTimeout(
+        "/api/coach/groq-test",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lang }),
+        },
+        20000
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        configured?: boolean;
+        model?: string;
+        message?: string;
+        error?: string;
+      };
+      if (response.ok && data.ok) {
+        const model = data.model || "groq";
+        return {
+          ok: true,
+          model,
+          message:
+            data.message ||
+            (lang === "ar"
+              ? `متصل بنجاح عبر ${model} (مفتاح الخادم)`
+              : `Connected successfully via ${model} (server key)`),
+        };
+      }
+      return {
+        ok: false,
+        message:
+          data.error ||
+          (lang === "ar"
+            ? "Groq غير مهيأ على الخادم."
+            : "Groq is not configured on the server."),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Connection failed",
+      };
+    }
   }
 
   try {

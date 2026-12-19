@@ -130,7 +130,7 @@ public sealed class StateService : IStateService
     // A bad date string must never throw: one exception would drop the whole save.
     private DateTimeOffset? ParseTimestampOrNull(string? value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
-            ? parsed
+            ? parsed.ToUniversalTime()
             : null;
 
     private DateTimeOffset ParseTimestampOrNow(string? value) =>

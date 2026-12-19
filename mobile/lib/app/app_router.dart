@@ -21,6 +21,7 @@ import '../features/onboarding/presentation/views/onboarding_intro_screen.dart';
 import '../features/onboarding/presentation/views/smart_plan_screen.dart';
 import '../features/profile/presentation/views/edit_profile_screen.dart';
 import '../features/profile/presentation/views/settings_screen.dart';
+import '../features/proof/presentation/views/proof_screen.dart';
 import '../features/progress/presentation/views/achievements_screen.dart';
 import '../features/progress/presentation/views/analytics_screen.dart';
 import '../features/reflections/presentation/views/daily_review_screen.dart';
@@ -77,6 +78,7 @@ class AppRouter {
       GoRoute(path: '/review', builder: (_, __) => const DailyReviewScreen()),
       GoRoute(path: '/help', builder: (_, __) => const PrivacyHelpScreen()),
       GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
+      GoRoute(path: '/proof', builder: (_, __) => const ProofScreen()),
       GoRoute(path: '/analytics', builder: (_, __) => const AnalyticsScreen()),
       GoRoute(path: '/achievements', builder: (_, __) => const AchievementsScreen()),
       GoRoute(path: '/profile/edit', builder: (_, __) => const EditProfileScreen()),

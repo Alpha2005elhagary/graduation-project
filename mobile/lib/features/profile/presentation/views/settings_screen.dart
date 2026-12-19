@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../app/main_shell.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/bedtime_mode.dart';
 import '../../../../core/theme/theme_view_model.dart';
 import '../../../../core/utils/leveling.dart';
 import '../../../../core/widgets/app_widgets.dart';
@@ -79,7 +80,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             AppThemeMode.sleep => s.t('sleep'),
                           },
                           selected: theme.themeMode == mode,
-                          onTap: () => theme.setTheme(mode),
+                          onTap: () {
+                            theme.setTheme(mode);
+                            if (mode == AppThemeMode.sleep) {
+                              stateVm.setBedtimeSettings(enabled: true, manualOverride: 'force_on');
+                            } else if (state.bedtimeSettings.manualOverride == 'force_on') {
+                              stateVm.setBedtimeSettings(manualOverride: 'auto');
+                            }
+                          },
                         ),
                     ],
                   ),
@@ -204,7 +212,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(s.t('sleep_mode'), style: Theme.of(context).textTheme.titleLarge),
+                  Row(
+                    children: <Widget>[
+                      Icon(Icons.bedtime_outlined, color: c.primary, size: 22),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(s.t('sleep_mode'), style: Theme.of(context).textTheme.titleLarge)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: c.secondaryContainer, borderRadius: BorderRadius.circular(999)),
+                        child: Text(
+                          BedtimeMode.isActive(state.bedtimeSettings, DateTime.now())
+                              ? s.pick(ar: 'مفعّل الآن', en: 'Active now')
+                              : s.pick(ar: 'تلقائي', en: 'Auto'),
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c.onSecondaryContainer),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     s.pick(
@@ -213,17 +237,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: c.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 14),
+                  const Divider(height: 26),
+                  Text(s.pick(ar: 'وضع التشغيل', en: 'Mode'), style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      for (final String opt in const <String>['auto', 'force_on', 'force_off'])
+                        _Choice(
+                          label: switch (opt) {
+                            'force_on' => s.pick(ar: 'تشغيل إجباري', en: 'Always on'),
+                            'force_off' => s.pick(ar: 'إيقاف إجباري', en: 'Always off'),
+                            _ => s.pick(ar: 'تلقائي حسب الجدول', en: 'Auto schedule'),
+                          },
+                          selected: state.bedtimeSettings.manualOverride == opt,
+                          onTap: () => stateVm.setBedtimeSettings(manualOverride: opt),
+                        ),
+                    ],
+                  ),
+                  const Divider(height: 26),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     activeThumbColor: c.primary,
-                    value: theme.isSleepMode,
-                    onChanged: (bool value) {
-                      theme.setTheme(value ? AppThemeMode.sleep : AppThemeMode.light);
-                      stateVm.setBedtimeEnabled(value);
-                    },
-                    title: Text(s.t('sleep_mode'), style: Theme.of(context).textTheme.titleMedium),
-                    subtitle: Text('${state.bedtimeSettings.startTime} — ${state.bedtimeSettings.endTime}'),
+                    value: state.bedtimeSettings.enabled,
+                    onChanged: (bool value) => stateVm.setBedtimeEnabled(value),
+                    title: Text(s.pick(ar: 'تشغيل الجدول الزمني', en: 'Enable schedule'), style: Theme.of(context).textTheme.titleMedium),
+                    subtitle: Text(s.pick(ar: 'يعمل تلقائياً في الوقت المحدد', en: 'Turns on automatically at the set time')),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _pickBedtime(context, stateVm, isStart: true),
+                          icon: const Icon(Icons.bedtime_outlined, size: 18),
+                          label: Text('${s.pick(ar: 'من', en: 'From')} ${state.bedtimeSettings.startTime}'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _pickBedtime(context, stateVm, isStart: false),
+                          icon: const Icon(Icons.wb_twilight_outlined, size: 18),
+                          label: Text('${s.pick(ar: 'إلى', en: 'To')} ${state.bedtimeSettings.endTime}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 26),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeThumbColor: c.primary,
+                    value: state.bedtimeSettings.muteNonEmergency,
+                    onChanged: (bool value) => stateVm.setBedtimeSettings(muteNonEmergency: value),
+                    title: Text(s.pick(ar: 'كتم الإشعارات غير العاجلة', en: 'Mute non-urgent alerts'), style: Theme.of(context).textTheme.titleMedium),
+                    subtitle: Text(s.pick(ar: 'صمت هادئ أثناء وقت النوم', en: 'Quiet alerts during bedtime')),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeThumbColor: c.primary,
+                    value: state.bedtimeSettings.warmTintEnabled,
+                    onChanged: (bool value) => stateVm.setBedtimeSettings(warmTintEnabled: value),
+                    title: Text(s.pick(ar: 'ألوان دافئة مريحة للعين', en: 'Warm display tint'), style: Theme.of(context).textTheme.titleMedium),
+                    subtitle: Text(s.pick(ar: 'ثيم النوم الدافئ مثل الويب', en: 'Warm sleep theme like the web')),
                   ),
                 ],
               ),
@@ -231,7 +308,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (_tab == 2)
             Ma3akCard(
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
+                  Text(
+                    s.pick(
+                      ar: 'الإشعارات تشتغل في أي وقت: والتطبيق مفتوح، في الخلفية، أو مقفول تماماً. اضغط على الوقت لتغيير موعد التذكير.',
+                      en: 'Notifications work any time: app open, in background, or fully closed. Tap a time to change the reminder.',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     activeThumbColor: c.primary,
@@ -249,6 +335,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: Text(s.pick(ar: 'صوت التنبيه', en: 'Alert sound'), style: Theme.of(context).textTheme.titleMedium),
                   ),
                   const Divider(),
+                  if (state.notificationSettings.reminders.isEmpty) ...<Widget>[
+                    Text(
+                      s.pick(
+                        ar: 'مفيش مواعيد مخصصة: هيوصلك تذكير يومي افتراضي الساعة 9:00 صباحاً و 8:00 مساءً.',
+                        en: 'No custom times yet: you will get default daily reminders at 9:00 AM and 8:00 PM.',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (state.activeHabits.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final List<Habit> active = state.activeHabits;
+                          for (int i = 0; i < active.length && i < 2; i++) {
+                            stateVm.setReminderTime(active[i].id, i == 0 ? '09:00' : '20:00');
+                          }
+                        },
+                        icon: const Icon(Icons.alarm_add_rounded, size: 18),
+                        label: Text(s.pick(ar: 'أضف مواعيد لعاداتي', en: 'Add times for my habits')),
+                      ),
+                    ],
+                  ],
                   for (final HabitReminder r in state.notificationSettings.reminders)
                     Builder(
                       builder: (BuildContext context) {
@@ -259,16 +367,99 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(label, style: Theme.of(context).textTheme.bodyMedium),
-                          trailing: Text(r.time, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.primary)),
+                          subtitle: r.enabled
+                              ? null
+                              : Text(s.pick(ar: 'متوقف', en: 'Off'), style: Theme.of(context).textTheme.bodySmall),
+                          trailing: InkWell(
+                            onTap: () => _pickReminderTime(context, stateVm, r.time, (String t) => stateVm.setReminderTime(r.habitId, t)),
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: c.secondaryContainer,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Icon(Icons.schedule_rounded, size: 16, color: c.onSecondaryContainer),
+                                  const SizedBox(width: 6),
+                                  Text(r.time, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onSecondaryContainer)),
+                                ],
+                              ),
+                            ),
+                          ),
                         );
                       },
                     ),
+                  const Divider(),
+                  const SizedBox(height: 6),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      final bool ok = await stateVm.sendTestNotification();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? s.pick(ar: 'تم إرسال إشعار تجريبي. شوف شريط الإشعارات.', en: 'Test notification sent. Check your notification bar.')
+                                : s.pick(ar: 'اسمح بالإشعارات من إعدادات الهاتف أولاً.', en: 'Allow notifications from phone settings first.'),
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.notifications_active_outlined),
+                    label: Text(s.pick(ar: 'أرسل إشعار تجريبي الآن', en: 'Send a test notification now')),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    s.pick(
+                      ar: 'ملاحظة: لكي تصل الإشعارات والتطبيق مقفول، افتح إعدادات الهاتف → معاك → البطارية → "بدون قيود" (Disable battery optimization).',
+                      en: 'Note: for notifications to arrive while the app is closed, open phone settings → MA3AK → Battery → "Unrestricted" (disable battery optimization).',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                  ),
                 ],
               ),
             ),
         ],
       ),
     );
+  }
+
+  Future<void> _pickReminderTime(
+    BuildContext context,
+    AppStateViewModel vm,
+    String current,
+    void Function(String time) onPicked,
+  ) async {
+    final List<String> parts = current.split(':');
+    final TimeOfDay initial = TimeOfDay(
+      hour: int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 9,
+      minute: int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0,
+    );
+    final TimeOfDay? picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked == null) return;
+    onPicked('${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}');
+  }
+
+  Future<void> _pickBedtime(BuildContext context, AppStateViewModel vm, {required bool isStart}) async {
+    final BedtimeSettings current = vm.state.bedtimeSettings;
+    final List<String> parts = (isStart ? current.startTime : current.endTime).split(':');
+    final TimeOfDay initial = TimeOfDay(
+      hour: int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 22,
+      minute: int.tryParse(parts.length > 1 ? parts[1] : '') ?? 30,
+    );
+    final TimeOfDay? picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked == null) return;
+    final String formatted =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    if (isStart) {
+      vm.setBedtimeSettings(startTime: formatted);
+    } else {
+      vm.setBedtimeSettings(endTime: formatted);
+    }
   }
 }
 

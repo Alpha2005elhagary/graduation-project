@@ -1,19 +1,27 @@
 import '../../../../core/network/api_client.dart';
 import '../../../app_state/domain/entities/app_state.dart';
 
-/// Talks to `/api/coach/chat` and `/api/coach/insight`.
+/// Talks to `/api/coach/*` and `/api/habits/verify-proof`.
 class CoachRemoteDataSource {
   CoachRemoteDataSource(this._api);
 
   final ApiClient _api;
 
-  Future<String> chat({
+  Future<Map<String, dynamic>> chat({
     required List<ChatMessage> messages,
     required List<Habit> habits,
+    required List<TaskItem> tasks,
     required String userName,
     required String lang,
     String? profileText,
+    bool allowTools = true,
+    List<Map<String, dynamic>>? toolExchange,
+    String? preferredModel,
+    DateTime? now,
   }) async {
+    final DateTime current = now ?? DateTime.now();
+    final String time =
+        '${current.hour.toString().padLeft(2, '0')}:${current.minute.toString().padLeft(2, '0')}';
     final dynamic json = await _api.post('/api/coach/chat', body: <String, dynamic>{
       'messages': messages
           .map((ChatMessage m) => <String, String>{'role': m.role, 'content': m.content})
@@ -22,12 +30,73 @@ class CoachRemoteDataSource {
       'userProfileText': profileText ?? '',
       'lang': lang,
       'habits': habits.map(_habitPayload).toList(growable: false),
+      'tasks': tasks
+          .map((TaskItem t) => <String, dynamic>{
+                'title': t.titleAr,
+                'titleAr': t.titleAr,
+                'titleEn': t.titleEn,
+                'completed': t.completed,
+                'scheduledTime': t.scheduledTime,
+                'durationMinutes': t.durationMinutes,
+              })
+          .toList(growable: false),
+      'currentTime': time,
+      'dayOfWeek': _weekday(current.weekday),
+      'allowTools': allowTools,
+      if (preferredModel != null && preferredModel.isNotEmpty) 'preferredModel': preferredModel,
+      if (toolExchange != null && toolExchange.isNotEmpty) 'toolExchange': toolExchange,
+    });
+    return json is Map<String, dynamic> ? json : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> tts({
+    required String text,
+    required String lang,
+    String? voiceId,
+  }) async {
+    final dynamic json = await _api.post('/api/coach/tts', body: <String, dynamic>{
+      'text': text,
+      'lang': lang,
+      if (voiceId != null && voiceId.isNotEmpty) 'voiceId': voiceId,
+    });
+    return json is Map<String, dynamic> ? json : <String, dynamic>{};
+  }
+
+  Future<String> transcribe({
+    required String audioBase64,
+    required String mimeType,
+    required String lang,
+  }) async {
+    final dynamic json = await _api.post('/api/coach/transcribe', body: <String, dynamic>{
+      'audioBase64': audioBase64,
+      'mimeType': mimeType,
+      'lang': lang,
     });
     if (json is Map<String, dynamic>) {
-      final dynamic reply = json['reply'] ?? json['message'];
-      if (reply is String) return reply;
+      final dynamic text = json['transcript'] ?? json['text'];
+      if (text is String) return text.trim();
     }
     return '';
+  }
+
+  Future<Map<String, dynamic>> verifyProof({
+    required String taskTitle,
+    required String habitType,
+    required String imageBase64,
+    required String mimeType,
+    required String lang,
+    String? requirementNote,
+  }) async {
+    final dynamic json = await _api.post('/api/habits/verify-proof', body: <String, dynamic>{
+      'taskTitle': taskTitle,
+      'habitType': habitType,
+      'imageBase64': imageBase64,
+      'mimeType': mimeType,
+      'lang': lang,
+      if (requirementNote != null && requirementNote.isNotEmpty)
+        'requirementNote': requirementNote,
+    });
+    return json is Map<String, dynamic> ? json : <String, dynamic>{};
   }
 
   Future<Map<String, dynamic>> insight({
@@ -41,6 +110,19 @@ class CoachRemoteDataSource {
       'habits': habits.map(_habitPayload).toList(growable: false),
     });
     return json is Map<String, dynamic> ? json : <String, dynamic>{};
+  }
+
+  static String _weekday(int weekday) {
+    const List<String> names = <String>[
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    return names[(weekday - 1).clamp(0, 6)];
   }
 
   static Map<String, dynamic> _habitPayload(Habit h) {

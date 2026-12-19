@@ -25,6 +25,7 @@ import '../features/coach/data/datasources/coach_remote_data_source.dart';
 import '../features/coach/data/repositories/coach_repository_impl.dart';
 import '../features/coach/domain/usecases/refresh_insight_usecase.dart';
 import '../features/coach/domain/usecases/send_coach_message_usecase.dart';
+import '../features/coach/domain/usecases/speak_coach_reply_usecase.dart';
 import '../features/coach/presentation/viewmodels/coach_view_model.dart';
 import '../features/focus/presentation/viewmodels/focus_view_model.dart';
 import '../features/progress/presentation/viewmodels/analytics_view_model.dart';
@@ -89,6 +90,7 @@ class AppDependencies {
     return AppStateViewModel(
       loadState: LoadStateUseCase(repository),
       saveState: SaveStateUseCase(repository),
+      isArabic: () => (prefs.getString('ma3ak_locale') ?? 'ar') == 'ar',
     );
   }
 
@@ -97,7 +99,10 @@ class AppDependencies {
     return CoachViewModel(
       sendMessage: SendCoachMessageUseCase(repository),
       refreshInsight: RefreshInsightUseCase(repository),
+      speakReply: SpeakCoachReplyUseCase(repository),
       state: state,
+      prefs: prefs,
+      remote: coachRemote,
     );
   }
 

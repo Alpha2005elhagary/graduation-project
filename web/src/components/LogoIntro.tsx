@@ -6,8 +6,9 @@ interface LogoIntroProps {
   soundEnabled?: boolean;
 }
 
-const SWISH_SRC = "/audio/ma3ak-swish.mp3";
-const DROP_SRC = "/audio/ma3ak-water-drop.mp3";
+const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
+const SWISH_SRC = `${AUDIO_BASE}ma3ak-swish.mp3`;
+const DROP_SRC = `${AUDIO_BASE}ma3ak-water-drop.mp3`;
 // The two icons collide at 3480ms, which is when the droplet lands.
 const DROP_DELAY_MS = 3480;
 // Deliberately quiet: the intro is a welcome, not a trailer.

@@ -5,6 +5,7 @@ import {
   Bot,
   Camera,
   CheckSquare,
+  Download,
   Flame,
   Globe,
   Home,
@@ -28,6 +29,7 @@ import { calculateLevelProgress } from "../utils/leveling";
 import { formatUserDisplayName } from "../utils/nameTitleModel";
 import { Logo } from "./Logo";
 import { ProfileLevelIcon, TIER_VISUALS } from "./ProfileLevelIcon";
+import { usePwaInstall } from "../hooks/usePwaInstall";
 
 interface SidebarLayoutProps {
   lang: Language;
@@ -113,6 +115,7 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
   );
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const { canInstall, install } = usePwaInstall();
 
   useEffect(() => {
     if (!mobileDrawerOpen) return;
@@ -415,6 +418,30 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
               <Globe className="w-3.5 h-3.5 text-[#14B8A6]" />
               <span>{t.langToggle}</span>
             </button>
+
+            {/* Install app */}
+            {canInstall && (
+              <button
+                type="button"
+                onClick={() => void install()}
+                title={lang === "ar" ? "تثبيت التطبيق" : "Install app"}
+                aria-label={lang === "ar" ? "تثبيت التطبيق" : "Install app"}
+                className="min-h-[40px] rounded-xl flex items-center justify-center text-[#14B8A6] hover:bg-teal-50 dark:hover:bg-teal-950/30 transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Download Android app (hosted on backend, not in web bundle) */}
+            <a
+              href="/ma3ak.apk"
+              download
+              title={lang === "ar" ? "تحميل تطبيق Android" : "Download Android app"}
+              aria-label={lang === "ar" ? "تحميل تطبيق Android" : "Download Android app"}
+              className="min-h-[40px] rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-[#14B8A6] dark:hover:text-[#2DD4BF] hover:bg-teal-50 dark:hover:bg-teal-950/30 transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+            </a>
 
             {/* Logout */}
             <button

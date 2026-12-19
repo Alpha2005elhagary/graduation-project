@@ -22,6 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddApplication();
 builder.Services.AddHttpClient<Ma3ak.Web.Services.RouterPlusClient>();
+builder.Services.AddScoped<Ma3ak.Web.Services.GeminiTtsService>();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // Behind a hosting proxy (Render/Railway/Cloudflare) the scheme and client IP
@@ -157,7 +158,9 @@ if (string.Equals(builder.Configuration["HTTPS_ENABLED"], "true", StringComparis
     app.UseHttpsRedirection();
 }
 app.UseDefaultFiles();
-app.UseStaticFiles();
+var apkProvider = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+apkProvider.Mappings[".apk"] = "application/vnd.android.package-archive";
+app.UseStaticFiles(new Microsoft.AspNetCore.Builder.StaticFileOptions { ContentTypeProvider = apkProvider });
 app.UseRouting();
 app.UseCors();
 app.UseAuthentication();

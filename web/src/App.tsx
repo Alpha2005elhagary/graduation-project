@@ -63,6 +63,12 @@ import {
   resolveHabitBilingualNamesWithRetry,
 } from "./utils/habitDuplicateModel";
 import { applyMessageDelete, applyUserMessageEdit } from "./utils/coachPrompt";
+import { fetchState, saveState as saveRemoteState } from "./services/stateService";
+import {
+  TOKEN_KEY,
+  consumeOAuthRedirect,
+  refreshAccessToken,
+} from "./supabaseAuth";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { AuthScreen } from "./components/AuthScreen";
 import { ProfilingScreen } from "./components/ProfilingScreen";
@@ -606,6 +612,54 @@ export default function App() {
   } | null>(null);
   const themeTransitionTimerRef = useRef<number | null>(null);
   const themeOverlayTimerRef = useRef<number | null>(null);
+  // Guards the web->backend sync against the write-back loop that fires when
+  // applyRemoteState pushes backend data into local state.
+  const isApplyingRemoteRef = useRef<boolean>(false);
+  // Debounces backend saves so a burst of edits costs one PUT, not many.
+  const saveTimerRef = useRef<number | null>(null);
+  const latestPayloadRef = useRef<Record<string, unknown> | null>(null);
+
+  // Apply a remote (backend) persisted state onto the local React state.
+  const applyRemoteState = useCallback((remote: Record<string, unknown>) => {
+    isApplyingRemoteRef.current = true;
+    try {
+      if (typeof remote.screen === "string") setScreen(remote.screen as ScreenId);
+      if (typeof remote.lang === "string") setLang(remote.lang as Language);
+      if (typeof remote.theme === "string") setTheme(remote.theme as ThemeMode);
+      if (typeof remote.userFirstName === "string") setUserFirstName(remote.userFirstName as string);
+      if (typeof remote.userLastName === "string") setUserLastName(remote.userLastName as string);
+      // userName is derived from userFirstName/userLastName; no setter.
+      if (typeof remote.userGender === "string") setUserGender(remote.userGender as UserGenderPreference);
+      if (typeof remote.userEmail === "string") setUserEmail(remote.userEmail as string);
+      if (remote.userAvatar === null || typeof remote.userAvatar === "string")
+        setUserAvatar(remote.userAvatar as string | null);
+      if (typeof remote.initialGoalNote === "string") setInitialGoalNote(remote.initialGoalNote as string);
+      if (typeof remote.userProfileText === "string") setUserProfileText(remote.userProfileText as string);
+      if (remote.coachProfile && typeof remote.coachProfile === "object")
+        setCoachProfile(remote.coachProfile as CoachProfile);
+      if (Array.isArray(remote.learnedFacts)) setLearnedFacts(remote.learnedFacts as string[]);
+      if (Array.isArray(remote.habits)) setHabits(remote.habits as Habit[]);
+      if (Array.isArray(remote.tasks)) setTasks(remote.tasks as TaskItem[]);
+      if (Array.isArray(remote.habitProofs)) setHabitProofs(remote.habitProofs as HabitProofRecord[]);
+      if (remote.insight && typeof remote.insight === "object") setInsight(remote.insight as AIInsight);
+      if (Array.isArray(remote.messages)) setMessages(remote.messages as ChatMessage[]);
+      if (remote.notificationSettings && typeof remote.notificationSettings === "object")
+        setNotificationSettings(remote.notificationSettings as NotificationSettings);
+      if (remote.bedtimeSettings && typeof remote.bedtimeSettings === "object")
+        setBedtimeSettings(remote.bedtimeSettings as BedtimeSettings);
+      if (Array.isArray(remote.notifications)) setNotifications(remote.notifications as SmartNotification[]);
+      if (Array.isArray(remote.triggeredKeys)) setTriggeredKeys(remote.triggeredKeys as string[]);
+      if (remote.snoozedUntil && typeof remote.snoozedUntil === "object")
+        setSnoozedUntil(remote.snoozedUntil as Record<string, number>);
+      if (Array.isArray(remote.joinedChallengeIds)) setJoinedChallengeIds(remote.joinedChallengeIds as string[]);
+      if (Array.isArray(remote.reflections)) setReflections(remote.reflections as DailyReflection[]);
+      if (Array.isArray(remote.focusHistory)) setFocusHistory(remote.focusHistory as FocusSessionRecord[]);
+    } catch {
+      // Ignore malformed remote state; local cache stays.
+    } finally {
+      isApplyingRemoteRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -615,8 +669,36 @@ export default function App() {
       if (themeOverlayTimerRef.current !== null) {
         window.clearTimeout(themeOverlayTimerRef.current);
       }
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
     };
   }, []);
+
+  // Consume OAuth redirect (if any) and pull the latest state from the backend
+  // so the web app shares one data store with mobile.
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const oauth = consumeOAuthRedirect();
+        if (oauth?.token) {
+          sessionStorage.setItem(TOKEN_KEY, oauth.token);
+        }
+      } catch {
+        // ignore
+      }
+      const token = sessionStorage.getItem(TOKEN_KEY);
+      if (!token) return;
+      const remote = await fetchState();
+      if (cancelled || !remote) return;
+      applyRemoteState(remote);
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyRemoteState]);
 
   // Show simple first-time user feature guide once upon entering the main app
   useEffect(() => {
@@ -713,6 +795,21 @@ export default function App() {
     };
     safeStorage.setJSON(STORAGE_KEY, payload);
     saveCoachProfileVoiceSnapshot(coachProfile);
+    // Best-effort sync to the shared backend store (mobile uses the same).
+    // coachProfile, userGender and learnedFacts are web-only fields: they are
+    // kept in localStorage and are not part of the backend PersistedStateDto,
+    // so the backend simply ignores them on PUT and never returns them on GET.
+    if (!isApplyingRemoteRef.current) {
+      latestPayloadRef.current = payload as unknown as Record<string, unknown>;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        const latest = latestPayloadRef.current;
+        if (latest) void saveRemoteState(latest);
+      }, 1500);
+    }
   }, [
     screen,
     lang,
@@ -1143,10 +1240,12 @@ export default function App() {
       return false;
     }
 
+    const liveTasks = tasksRef.current;
+
     if (!opts?.bypassDuplicateCheck) {
       const dup = await findSemanticDuplicateWithJudge(
         cleanTitle,
-        tasks,
+        liveTasks,
         "task",
         lang
       );
@@ -1171,10 +1270,6 @@ export default function App() {
             nameEn: matchedTask.titleEn,
           }
         );
-        if (identicalAfterNorm) {
-          return false;
-        }
-
         const oldTitle = await resolvePopupDisplayName({
           nameAr: matchedTask.titleAr,
           nameEn: matchedTask.titleEn,
@@ -1182,6 +1277,19 @@ export default function App() {
           kind: "task",
           timeoutMs: 4000,
         });
+        if (identicalAfterNorm) {
+          const existsCopy = buildCoachConfirmCopy({
+            kind: "already_exists_task",
+            lang,
+            name: oldTitle || cleanTitle,
+          });
+          await requestConfirm({
+            kind: "info",
+            ...existsCopy,
+          });
+          return false;
+        }
+
         const newTitle = bilingual.popupName || cleanTitle;
         const copy = buildCoachConfirmCopy({
           kind: "rename_task",
@@ -1211,32 +1319,69 @@ export default function App() {
       }
     }
 
-    const taskId = `t-${Date.now()}`;
     const bilingual = await resolveCoachBilingualNames({
       fallbackTitle: cleanTitle,
       kind: "task",
       lang,
       timeoutMs: 4000,
     });
+
+    // Hard final guard: never allow creating a same-meaning task duplicate regardless of caller flags
+    const finalDup = findSemanticDuplicate(
+      bilingual.nameAr || bilingual.nameEn || cleanTitle,
+      tasksRef.current,
+      "task"
+    );
+    if (finalDup.relation === "same" && finalDup.match) {
+      const existingLabel = await resolvePopupDisplayName({
+        nameAr: finalDup.match.titleAr,
+        nameEn: finalDup.match.titleEn,
+        lang,
+        kind: "task",
+        timeoutMs: 4000,
+      });
+      const existsCopy = buildCoachConfirmCopy({
+        kind: "already_exists_task",
+        lang,
+        name: existingLabel || cleanTitle,
+      });
+      await requestConfirm({
+        kind: "info",
+        ...existsCopy,
+      });
+      return false;
+    }
+
+    const taskId = `t-${Date.now()}`;
     const finalDur = clampTaskDurationMinutes(
       opts?.durationMinutes,
       DEFAULT_TASK_DURATION_MINUTES
     ).minutes;
     const finalTime = normalizeTaskScheduledTime(opts?.scheduledTime);
+    const newTask: TaskItem = {
+      id: taskId,
+      titleAr: bilingual.nameAr,
+      titleEn: bilingual.nameEn,
+      durationMinutes: finalDur,
+      ...(finalTime ? { scheduledTime: finalTime } : {}),
+      completed: false,
+      category: "work",
+      ...(bilingual.translationPending ? { translationPending: true } : {}),
+    };
 
-    setTasks((prev) => [
-      {
-        id: taskId,
-        titleAr: bilingual.nameAr,
-        titleEn: bilingual.nameEn,
-        durationMinutes: finalDur,
-        ...(finalTime ? { scheduledTime: finalTime } : {}),
-        completed: false,
-        category: "work",
-        ...(bilingual.translationPending ? { translationPending: true } : {}),
-      },
-      ...prev,
-    ]);
+    tasksRef.current = [newTask, ...tasksRef.current];
+    setTasks((prev) => {
+      if (
+        findSemanticDuplicate(
+          newTask.titleAr || newTask.titleEn || cleanTitle,
+          prev,
+          "task"
+        ).relation === "same"
+      ) {
+        return prev;
+      }
+      return [newTask, ...prev];
+    });
     if (bilingual.translationPending) {
       queueTaskTitleTranslation(
         taskId,
@@ -1542,27 +1687,40 @@ export default function App() {
     type: HabitType,
     goalDays: number,
     category: HabitCategory = "health",
-    opts?: { bypassDuplicateCheck?: boolean }
+    _opts?: { bypassDuplicateCheck?: boolean }
   ): boolean => {
     const cleanTitle = sanitizeHabitDisplayTitle(name) || name.trim();
     if (!cleanTitle || isIncompleteHabitTitle(cleanTitle, "habit")) {
       return false;
     }
-    if (!opts?.bypassDuplicateCheck) {
-      const dupCheck = findSemanticDuplicate(
-        { name: cleanTitle, type },
-        habits,
-        "habit"
-      );
-      if (dupCheck.relation === "same") {
-        return false;
-      }
+
+    // Hard final guard: NEVER allow creating a same-meaning duplicate habit (even if caller passes bypassDuplicateCheck)
+    const liveHabits = habitsRef.current;
+    const dupCheck = findSemanticDuplicate(
+      { name: cleanTitle, type },
+      liveHabits,
+      "habit"
+    );
+    if (dupCheck.relation === "same") {
+      return false;
     }
+
     const bilingual = resolveHabitBilingualNamesSync(cleanTitle, type);
+    const finalAr = bilingual.nameAr;
+    const finalEn = bilingual.nameEn;
+    const checkName = finalAr || finalEn || cleanTitle;
+    if (
+      checkName !== cleanTitle &&
+      findSemanticDuplicate({ name: checkName, type }, liveHabits, "habit")
+        .relation === "same"
+    ) {
+      return false;
+    }
+
     const newHabit: Habit = {
       id: `h-${Date.now()}`,
-      nameAr: bilingual.nameAr || cleanTitle,
-      nameEn: bilingual.nameEn || cleanTitle,
+      nameAr: finalAr || cleanTitle,
+      nameEn: finalEn || cleanTitle,
       type,
       category,
       streakDays: 0,
@@ -1572,7 +1730,16 @@ export default function App() {
       ...(bilingual.translationPending ? { translationPending: true } : {}),
       checkIns: [],
     };
-    setHabits((prev) => [...prev, newHabit]);
+    habitsRef.current = [...liveHabits, newHabit];
+    setHabits((prev) => {
+      if (
+        findSemanticDuplicate({ name: checkName, type }, prev, "habit")
+          .relation === "same"
+      ) {
+        return prev;
+      }
+      return [...prev, newHabit];
+    });
     setHabitProofs((prev) => [
       ...prev,
       { habitId: newHabit.id, selected: false, status: "pending" },
@@ -2014,12 +2181,25 @@ export default function App() {
           };
         }
 
-        const taskDup = await findSemanticDuplicateWithJudge(
+        let taskDup = await findSemanticDuplicateWithJudge(
           primaryTitle,
-          tasks,
+          tasksRef.current,
           "task",
           lang
         );
+        if (
+          taskDup.relation !== "same" &&
+          taskDup.relation !== "conflict" &&
+          rawTitleAr &&
+          rawTitleEn &&
+          rawTitleAr !== rawTitleEn
+        ) {
+          const altTitle = primaryTitle === rawTitleAr ? rawTitleEn : rawTitleAr;
+          const altDup = findSemanticDuplicate(altTitle, tasksRef.current, "task");
+          if (altDup.relation === "same" || altDup.relation === "conflict") {
+            taskDup = altDup;
+          }
+        }
 
         if (taskDup.relation === "conflict" && taskDup.match) {
           const matchedTask = taskDup.match;
@@ -2066,11 +2246,29 @@ export default function App() {
             }
           );
 
+          const oldDisplayTitle = await resolvePopupDisplayName({
+            nameAr: matchedTask.titleAr,
+            nameEn: matchedTask.titleEn,
+            lang,
+            kind: "task",
+            timeoutMs: 4000,
+          });
+
           if (identicalAfterNorm) {
             const existingName =
-              lang === "ar"
+              oldDisplayTitle ||
+              (lang === "ar"
                 ? matchedTask.titleAr || matchedTask.titleEn
-                : matchedTask.titleEn || matchedTask.titleAr;
+                : matchedTask.titleEn || matchedTask.titleAr);
+            const existsCopy = buildCoachConfirmCopy({
+              kind: "already_exists_task",
+              lang,
+              name: existingName,
+            });
+            await requestConfirm({
+              kind: "info",
+              ...existsCopy,
+            });
             return {
               action: {
                 id: actionId,
@@ -2090,13 +2288,6 @@ export default function App() {
             };
           }
 
-          const oldDisplayTitle = await resolvePopupDisplayName({
-            nameAr: matchedTask.titleAr,
-            nameEn: matchedTask.titleEn,
-            lang,
-            kind: "task",
-            timeoutMs: 4000,
-          });
           const newDisplayTitle = bilingualNew.popupName || primaryTitle;
           const renameCopy = buildCoachConfirmCopy({
             kind: "rename_task",
@@ -2200,6 +2391,48 @@ export default function App() {
           };
         }
 
+        // Re-check duplicates right after user clicks Yes (state may have changed)
+        const postConfirmTaskDup = findSemanticDuplicate(
+          bilingual.nameAr || bilingual.nameEn || primaryTitle,
+          tasksRef.current,
+          "task"
+        );
+        if (postConfirmTaskDup.relation === "same" && postConfirmTaskDup.match) {
+          const existingTask = postConfirmTaskDup.match;
+          const existingName = await resolvePopupDisplayName({
+            nameAr: existingTask.titleAr,
+            nameEn: existingTask.titleEn,
+            lang,
+            kind: "task",
+            timeoutMs: 4000,
+          });
+          const existsCopy = buildCoachConfirmCopy({
+            kind: "already_exists_task",
+            lang,
+            name: existingName || popupName,
+          });
+          await requestConfirm({
+            kind: "info",
+            ...existsCopy,
+          });
+          return {
+            action: {
+              id: actionId,
+              type: "create_task",
+              labelAr: `المهمة موجودة بالفعل: ${existingTask.titleAr || existingTask.titleEn}`,
+              labelEn: `Task already exists: ${existingTask.titleEn || existingTask.titleAr}`,
+              status: "success",
+            },
+            toolOutput: {
+              ok: true,
+              alreadyExists: true,
+              relation: "same",
+              task: existingTask,
+              existingName,
+            },
+          };
+        }
+
         const confirmedDuration = clampTaskDurationMinutes(
           confirmResult.taskTime?.durationMinutes,
           initialDurationMinutes
@@ -2227,7 +2460,19 @@ export default function App() {
           category: "work",
           ...(needsAsyncTranslation ? { translationPending: true } : {}),
         };
-        setTasks((prev) => [newTask, ...prev]);
+        tasksRef.current = [newTask, ...tasksRef.current];
+        setTasks((prev) => {
+          if (
+            findSemanticDuplicate(
+              finalAr || finalEn || primaryTitle,
+              prev,
+              "task"
+            ).relation === "same"
+          ) {
+            return prev;
+          }
+          return [newTask, ...prev];
+        });
         if (needsAsyncTranslation) {
           queueTaskTitleTranslation(
             taskId,
@@ -2653,12 +2898,30 @@ export default function App() {
           };
         }
 
-        const dupCheck = await findSemanticDuplicateWithJudge(
+        const liveActiveHabits = habitsRef.current.filter((h) => !h.archived);
+        let dupCheck = await findSemanticDuplicateWithJudge(
           { name: title, type: habitType },
-          activeHabits,
+          liveActiveHabits,
           "habit",
           lang
         );
+        if (
+          dupCheck.relation !== "same" &&
+          dupCheck.relation !== "conflict" &&
+          rawTitleAr &&
+          rawTitleEn &&
+          rawTitleAr !== rawTitleEn
+        ) {
+          const altTitle = title === rawTitleAr ? rawTitleEn : rawTitleAr;
+          const altDup = findSemanticDuplicate(
+            { name: altTitle, type: habitType },
+            liveActiveHabits,
+            "habit"
+          );
+          if (altDup.relation === "same" || altDup.relation === "conflict") {
+            dupCheck = altDup;
+          }
+        }
 
         if (dupCheck.relation === "conflict" && dupCheck.match) {
           const existingHabit = dupCheck.match;
@@ -2706,11 +2969,30 @@ export default function App() {
             existingHabit
           );
 
+          const oldDisplayName = await resolvePopupDisplayName({
+            nameAr: existingHabit.nameAr,
+            nameEn: existingHabit.nameEn,
+            lang,
+            kind: "habit",
+            type: existingHabit.type,
+            timeoutMs: 4000,
+          });
+
           if (identicalAfterNorm) {
             const existingName =
-              lang === "ar"
+              oldDisplayName ||
+              (lang === "ar"
                 ? existingHabit.nameAr || existingHabit.nameEn
-                : existingHabit.nameEn || existingHabit.nameAr;
+                : existingHabit.nameEn || existingHabit.nameAr);
+            const existsCopy = buildCoachConfirmCopy({
+              kind: "already_exists_habit",
+              lang,
+              name: existingName,
+            });
+            await requestConfirm({
+              kind: "info",
+              ...existsCopy,
+            });
             const rawSuggestedName =
               dupCheck.suggestedDisplayName || existingName;
             const resolvedSuggested = resolveHabitBilingualNamesSync(
@@ -2764,14 +3046,6 @@ export default function App() {
             };
           }
 
-          const oldDisplayName = await resolvePopupDisplayName({
-            nameAr: existingHabit.nameAr,
-            nameEn: existingHabit.nameEn,
-            lang,
-            kind: "habit",
-            type: existingHabit.type,
-            timeoutMs: 4000,
-          });
           const newDisplayName = bilingualNew.popupName || title;
           const renameCopy = buildCoachConfirmCopy({
             kind: "rename_habit",
@@ -2886,6 +3160,53 @@ export default function App() {
           };
         }
 
+        // Re-check duplicates right after user clicks Yes (state may have changed)
+        const postConfirmHabitDup = findSemanticDuplicate(
+          { name: bilingual.nameAr || bilingual.nameEn || title, type: habitType },
+          habitsRef.current.filter((h) => !h.archived),
+          "habit"
+        );
+        if (postConfirmHabitDup.relation === "same" && postConfirmHabitDup.match) {
+          const existingHabit = postConfirmHabitDup.match;
+          const existingName = await resolvePopupDisplayName({
+            nameAr: existingHabit.nameAr,
+            nameEn: existingHabit.nameEn,
+            lang,
+            kind: "habit",
+            type: existingHabit.type,
+            timeoutMs: 4000,
+          });
+          const existsCopy = buildCoachConfirmCopy({
+            kind: "already_exists_habit",
+            lang,
+            name: existingName || popupName,
+          });
+          await requestConfirm({
+            kind: "info",
+            ...existsCopy,
+          });
+          return {
+            action: {
+              id: actionId,
+              type: "create_habit",
+              labelAr: `العادة موجودة بالفعل: ${existingHabit.nameAr || existingHabit.nameEn}`,
+              labelEn: `Habit already exists: ${existingHabit.nameEn || existingHabit.nameAr}`,
+              status: "success",
+            },
+            toolOutput: {
+              ok: true,
+              alreadyExists: true,
+              relation: "same",
+              habit: {
+                id: existingHabit.id,
+                name: existingName,
+                type: existingHabit.type,
+                streakDays: existingHabit.streakDays,
+              },
+            },
+          };
+        }
+
         const newHabit: Habit = {
           id: `h-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           nameAr: bilingual.nameAr,
@@ -2900,7 +3221,19 @@ export default function App() {
           ...(bilingual.translationPending ? { translationPending: true } : {}),
           checkIns: [],
         };
-        setHabits((prev) => [...prev, newHabit]);
+        habitsRef.current = [...habitsRef.current, newHabit];
+        setHabits((prev) => {
+          if (
+            findSemanticDuplicate(
+              { name: newHabit.nameAr || newHabit.nameEn || title, type: habitType },
+              prev,
+              "habit"
+            ).relation === "same"
+          ) {
+            return prev;
+          }
+          return [...prev, newHabit];
+        });
         setHabitProofs((prev) => [
           ...prev,
           { habitId: newHabit.id, selected: false, status: "pending" },
@@ -3697,8 +4030,41 @@ export default function App() {
           const dropName = getItemTitle(activePair.dropItem);
           const handleMergeSavedPair = () => {
             if (activePair.kind === "habit") {
-              handleMergeHabit(activePair.keepItem.id, keepName);
-              handleDeleteHabit(activePair.dropItem.id);
+              const keepId = activePair.keepItem.id;
+              const dropId = activePair.dropItem.id;
+              setHabits((prev) => {
+                const keep = prev.find((h) => h.id === keepId);
+                const drop = prev.find((h) => h.id === dropId);
+                if (!keep || !drop) return prev.filter((h) => h.id !== dropId);
+                const seenKeys = new Set(
+                  keep.checkIns.map((ci) => `${ci.dateKey}:${ci.outcome}`)
+                );
+                const mergedCheckIns = [...keep.checkIns];
+                for (const ci of drop.checkIns) {
+                  const key = `${ci.dateKey}:${ci.outcome}`;
+                  if (!seenKeys.has(key)) {
+                    seenKeys.add(key);
+                    mergedCheckIns.push(ci);
+                  }
+                }
+                const mergedStreak = Math.max(keep.streakDays, drop.streakDays);
+                const mergedHabit: Habit = {
+                  ...keep,
+                  streakDays: mergedStreak,
+                  checkIns: mergedCheckIns,
+                };
+                const renamed =
+                  mergeHabitWithBilingualNames(mergedHabit, keepName)?.habit ??
+                  mergedHabit;
+                return prev
+                  .filter((h) => h.id !== dropId)
+                  .map((h) => (h.id === keepId ? renamed : h));
+              });
+              setHabitProofs((prev) => prev.filter((p) => p.habitId !== dropId));
+              setNotificationSettings((prev) => ({
+                ...prev,
+                reminders: prev.reminders.filter((r) => r.habitId !== dropId),
+              }));
             } else {
               handleMergeTask(activePair.keepItem.id, keepName);
               handleDeleteTask(activePair.dropItem.id);
@@ -3718,8 +4084,8 @@ export default function App() {
             >
               <div className="font-semibold text-amber-950 dark:text-amber-100 min-w-0">
                 {lang === "ar"
-                  ? `وجدنا عنصرين بنفس المعنى: «${keepName}» و«${dropName}»`
-                  : `We found two items with the same meaning: "${keepName}" and "${dropName}"`}
+                  ? `وجدنا عناصر بنفس المعنى: «${keepName}» و«${dropName}»`
+                  : `We found items with the same meaning: "${keepName}" and "${dropName}"`}
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button

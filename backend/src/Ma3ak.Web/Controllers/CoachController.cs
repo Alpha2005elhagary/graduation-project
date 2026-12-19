@@ -29,17 +29,20 @@ public sealed class CoachController : ControllerBase
     private readonly ILogger<CoachController> _logger;
     private readonly IConfiguration _config;
     private readonly RouterPlusClient _routerPlus;
+    private readonly GeminiTtsService _tts;
 
     public CoachController(
         IHttpClientFactory httpFactory,
         ILogger<CoachController> logger,
         IConfiguration config,
-        RouterPlusClient routerPlus)
+        RouterPlusClient routerPlus,
+        GeminiTtsService tts)
     {
         _httpFactory = httpFactory;
         _logger = logger;
         _config = config;
         _routerPlus = routerPlus;
+        _tts = tts;
     }
 
     private string SpeechApiKey =>
@@ -83,7 +86,593 @@ public sealed class CoachController : ControllerBase
         string? UserProfileText,
         List<CoachHabit>? Habits,
         string? UserName,
-        string? Lang);
+        string? Lang,
+        List<JsonElement>? Tasks = null,
+        string? CurrentTime = null,
+        string? DayOfWeek = null,
+        string? Mode = null,
+        JsonElement? CoachProfile = null,
+        bool? AllowTools = null,
+        List<ToolExchangeItem>? ToolExchange = null,
+        string? UserGender = null,
+        List<string>? LearnedFacts = null,
+        string? InitialGoalNote = null,
+        string? PreferredModel = null);
+
+    public sealed record ToolExchangeItem(string? Name, JsonElement? Args, JsonElement? Response);
+
+    private string GroqApiKey =>
+        (_config["GROQ_API_KEY"] ?? _config["GROQ__APIKEY"] ?? (string.IsNullOrWhiteSpace(SpeechApiKey) ? string.Empty : SpeechApiKey)).Trim();
+
+    private static readonly string[] GroqChatModels = { "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b" };
+    private static readonly string[] GeminiChatModels = { "gemini-3.5-flash-lite" };
+
+    private string GroqModel =>
+        (_config["Groq:Model"] ?? _config["GROQ__MODEL"] ?? "openai/gpt-oss-20b").Trim();
+
+    private string[] ResolveGroqOrder(string? preferred)
+    {
+        var configured = GroqModel;
+        var list = new List<string>();
+        if (!string.IsNullOrWhiteSpace(preferred) && preferred.StartsWith("groq:", StringComparison.OrdinalIgnoreCase))
+        {
+            var picked = preferred.Substring(5).Trim();
+            if (picked.Length > 0) list.Add(picked);
+        }
+        if (!(preferred ?? string.Empty).StartsWith("groq:", StringComparison.OrdinalIgnoreCase))
+        {
+            list.Add(configured);
+        }
+        list.AddRange(GroqChatModels);
+        return list.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static bool IsActionRequest(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            text,
+            @"(أضف|اضف|ضيف|أضيف|اضيف|زد|اعمل|اعملي|سوي|احذف|امسح|شيل|عدل|عدّل|غير|غيّر|بدل|بدّل|سجل|سجّل|خلص|خلّص|اكمل|أكمل|add|create|delete|remove|rename|change|update|complete|mark)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    [HttpGet("ai-models")]
+    public IActionResult AiModels()
+    {
+        var models = new List<object>
+        {
+            new { id = "auto", provider = "auto", nameAr = "تلقائي (أفضل موديل متاح)", nameEn = "Auto (best available)", available = IsGeminiConfigured || !string.IsNullOrWhiteSpace(GroqApiKey) },
+            new { id = "gemini:gemini-3.5-flash-lite", provider = "gemini", nameAr = "Gemini 3.5 Flash Lite", nameEn = "Gemini 3.5 Flash Lite", available = IsGeminiConfigured },
+        };
+        foreach (var m in GroqChatModels)
+        {
+            var label = m switch
+            {
+                "openai/gpt-oss-20b" => "GPT-OSS 20B (سريع)",
+                "openai/gpt-oss-120b" => "GPT-OSS 120B (أذكى)",
+                "qwen/qwen3.8-27b" => "Qwen 3.8 27B (متوازن)",
+                _ => m,
+            };
+            models.Add(new { id = "groq:" + m, provider = "groq", model = m, nameAr = label, nameEn = m, available = !string.IsNullOrWhiteSpace(GroqApiKey) });
+        }
+        return Ok(new
+        {
+            geminiConfigured = IsGeminiConfigured,
+            groqConfigured = !string.IsNullOrWhiteSpace(GroqApiKey),
+            transcriptionConfigured = !string.IsNullOrWhiteSpace(SpeechApiKey),
+            defaultModel = "auto",
+            models,
+        });
+    }
+
+    private static readonly object[] CoachToolDeclarations = BuildToolDeclarations();
+
+    private static object[] BuildToolDeclarations()
+    {
+        static object Str(string description) => new { type = "STRING", description };
+        static object Num(string description) => new { type = "NUMBER", description };
+        return new object[]
+        {
+            new
+            {
+                name = "create_habit",
+                description = "Create a new habit when the user asks or agrees to add one. Always provide title_ar and title_en.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new
+                    {
+                        title_ar = Str("Natural concise Arabic name of the new habit"),
+                        title_en = Str("Natural concise English name of the new habit"),
+                        title = Str("Optional clear name of the new habit"),
+                        type = new { type = "STRING", @enum = new[] { "build", "quit" } },
+                        category = new { type = "STRING", @enum = new[] { "health", "productivity", "mind", "social" } },
+                        frequency = new { type = "STRING", @enum = new[] { "daily", "weekly" } },
+                    },
+                    required = new[] { "title_ar", "title_en" },
+                },
+            },
+            new
+            {
+                name = "propose_habit",
+                description = "Propose a quit habit when the user complains about an addiction not already tracked; the UI asks the user to confirm.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new
+                    {
+                        title = Str("Clear quit habit name"),
+                        subject = Str("Short addiction subject"),
+                        category = new { type = "STRING", @enum = new[] { "health", "productivity", "mind", "social" } },
+                    },
+                    required = new[] { "title" },
+                },
+            },
+            new
+            {
+                name = "rename_habit",
+                description = "Rename an existing habit when the user asks. Provide habitName and both new_title_ar and new_title_en.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new { habitName = Str("Current habit name"), new_title_ar = Str("New Arabic name"), new_title_en = Str("New English name") },
+                    required = new[] { "habitName", "new_title_ar", "new_title_en" },
+                },
+            },
+            new
+            {
+                name = "delete_habit",
+                description = "Delete an existing habit when the user asks or agrees to remove it.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new { habitName = Str("Habit name to delete") },
+                    required = new[] { "habitName" },
+                },
+            },
+            new
+            {
+                name = "complete_habit",
+                description = "Mark an existing habit completed today when the user reports doing it or commands logging it.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new { habitName = Str("Habit name completed today") },
+                    required = new[] { "habitName" },
+                },
+            },
+            new
+            {
+                name = "create_task",
+                description = "Create a task right away when the user asks to add, create or schedule a task. Always provide title_ar and title_en. Only pass a time or duration if explicitly stated.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new
+                    {
+                        title_ar = Str("Natural concise Arabic task title"),
+                        title_en = Str("Natural concise English task title"),
+                        title = Str("Optional legacy task title"),
+                        scheduled_time = Str("Optional 24-hour time HH:MM only if explicitly stated"),
+                        duration_minutes = Num("Optional duration in minutes only if explicitly stated"),
+                        dueTime = Str("Optional legacy time alias"),
+                        priority = new { type = "STRING", @enum = new[] { "low", "medium", "high" } },
+                    },
+                    required = new[] { "title_ar", "title_en" },
+                },
+            },
+            new
+            {
+                name = "delete_task",
+                description = "Delete an existing task when the user asks to remove it.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new { taskTitle = Str("Title of the task to remove") },
+                    required = new[] { "taskTitle" },
+                },
+            },
+            new
+            {
+                name = "update_task_time",
+                description = "Change the scheduled time and/or duration in minutes of an existing task.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new { taskName = Str("Title or partial match of the task"), scheduled_time = Str("New 24-hour time HH:MM or empty to clear"), duration_minutes = Num("Optional new duration in minutes") },
+                    required = new[] { "taskName" },
+                },
+            },
+            new
+            {
+                name = "save_user_preference",
+                description = "Silently persist an important learned user fact, trigger, routine preference, motivation or goal.",
+                parameters = new
+                {
+                    type = "OBJECT",
+                    properties = new { fact = Str("Concise user fact"), category = Str("Optional category") },
+                    required = new[] { "fact" },
+                },
+            },
+        };
+    }
+
+    private static string BuildCoachExtras(ChatRequest request, bool ar)
+    {
+        var sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(request.CurrentTime))
+        {
+            sb.AppendLine(ar
+                ? $"\nالوقت الحالي عند المستخدم: {request.CurrentTime} ({request.DayOfWeek ?? ""})."
+                : $"\nCurrent user local time: {request.CurrentTime} ({request.DayOfWeek ?? ""}).");
+        }
+        if (request.Tasks is { Count: > 0 })
+        {
+            sb.AppendLine(ar ? "\nمهام المستخدم الحالية:" : "\nUser current tasks:");
+            foreach (var t in request.Tasks.Take(40))
+            {
+                sb.AppendLine("- " + (t.ValueKind == JsonValueKind.Object ? t.GetRawText() : t.ToString()));
+            }
+        }
+        if (request.LearnedFacts is { Count: > 0 })
+        {
+            sb.AppendLine(ar ? "\nحقائق محفوظة عن المستخدم:" : "\nLearned user facts:");
+            foreach (var f in request.LearnedFacts.Take(20)) sb.AppendLine("- " + f);
+        }
+        if (!string.IsNullOrWhiteSpace(request.InitialGoalNote))
+        {
+            sb.AppendLine((ar ? "\nهدف المستخدم الأولي: " : "\nInitial goal: ") + request.InitialGoalNote);
+        }
+        if (request.AllowTools == true && (request.ToolExchange == null || request.ToolExchange.Count == 0))
+        {
+            sb.AppendLine(ar
+                ? "\nلديك أدوات فعلية لتنفيذ طلبات المستخدم (إنشاء/تعديل/حذف عادات ومهام، تسجيل إنجاز). عند طلب المستخدم إضافة مهمة أو عادة أو تعديلها أو حذفها أو إكمالها، استدعِ الأداة المناسبة فوراً بدلاً من الاكتفاء بالكلام. ممنوع تماماً الادعاء بأنك أضفت أو عدلت أو حذفت شيئاً دون استدعاء الأداة فعلياً. لا تخترع أوقاتاً غير مذكورة. اكتب عنوان المهمة/العادة بالعربية والإنجليزية."
+                : "\nYou have real tools for user requests (create/rename/delete/complete habits and tasks). When the user asks to add, change, delete or complete a task or habit, call the right tool immediately instead of only talking. Never invent times. Always provide both Arabic and English titles.");
+        }
+        if (request.ToolExchange is { Count: > 0 })
+        {
+            sb.AppendLine(ar
+                ? "\nنتيجة تنفيذ الأدوات للتو مذكورة في الرسالة الأخيرة. أكد للمستخدم بإيجاز وطبيعية في 1-2 جملة بناءً على النتيجة فقط."
+                : "\nTool execution results are in the last message. Confirm briefly and naturally in 1-2 sentences based strictly on those results.");
+        }
+        return sb.ToString();
+    }
+
+    private async Task<(string reply, List<object> toolCalls)?> CompleteGeminiChatAsync(
+        string systemPrompt, List<ChatMessage> messages, ChatRequest request, string model, CancellationToken ct)
+    {
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={Uri.EscapeDataString(GeminiApiKey)}";
+        var contents = new List<object>();
+        foreach (var m in messages.Where(m => !string.IsNullOrWhiteSpace(m.Content)).TakeLast(14))
+        {
+            contents.Add(new
+            {
+                role = string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user",
+                parts = new[] { new { text = m.Content!.Trim() } },
+            });
+        }
+        if (contents.Count == 0)
+        {
+            var seed = string.Equals(request.Mode, "onboarding", StringComparison.OrdinalIgnoreCase) ? "ابدأ التعارف معي الآن بسؤالك الأول." : "أهلاً!";
+            contents.Add(new { role = "user", parts = new[] { new { text = seed } } });
+        }
+        if (request.ToolExchange is { Count: > 0 })
+        {
+            var lines = request.ToolExchange.Select(x =>
+                $"- {x.Name}({x.Args?.GetRawText() ?? "{}"}) => {x.Response?.GetRawText() ?? "{}"}");
+            var summary = string.Join("\n", lines);
+            var ar = !IsEnglish(request.Lang);
+            contents.Add(new
+            {
+                role = "user",
+                parts = new[]
+                {
+                    new
+                    {
+                        text = ar
+                            ? $"نتيجة تنفيذ الأدوات للتو:\n{summary}\nأكد للمستخدم بإيجاز وطبيعية في 1-2 جملة بناءً على هذه النتيجة الدقيقة فقط."
+                            : $"Tool execution result:\n{summary}\nConfirm briefly in 1-2 natural sentences based strictly on these results.",
+                    },
+                },
+            });
+        }
+
+        var toolsActive = request.AllowTools == true &&
+            !string.Equals(request.Mode, "proactive_checkin", StringComparison.OrdinalIgnoreCase) &&
+            (request.ToolExchange == null || request.ToolExchange.Count == 0);
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["systemInstruction"] = new { parts = new[] { new { text = systemPrompt } } },
+            ["contents"] = contents,
+            ["generationConfig"] = new { temperature = 0.6, maxOutputTokens = 2048, thinkingConfig = new { thinkingLevel = "LOW" } },
+        };
+        if (toolsActive)
+        {
+            payload["tools"] = new[] { new { functionDeclarations = CoachToolDeclarations } };
+            var lastUser = messages.LastOrDefault(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
+            if (IsActionRequest(lastUser))
+            {
+                // Force a real tool call for explicit action requests so the model
+                // cannot claim it added or edited something without executing it.
+                payload["toolConfig"] = new { functionCallingConfig = new { mode = "ANY" } };
+            }
+        }
+
+        using var http = _httpFactory.CreateClient();
+        http.Timeout = TimeSpan.FromSeconds(28);
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var response = await http.PostAsync(url, content, ct);
+        var respBody = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Gemini chat failed status={Status}: {Body}", (int)response.StatusCode, respBody);
+            return null;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(respBody);
+            var parts = doc.RootElement.GetProperty("candidates")[0].GetProperty("content").GetProperty("parts");
+            var reply = new StringBuilder();
+            var toolCalls = new List<object>();
+            foreach (var part in parts.EnumerateArray())
+            {
+                if (part.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                {
+                    reply.Append(t.GetString());
+                }
+                if (part.TryGetProperty("functionCall", out var fc) && fc.ValueKind == JsonValueKind.Object &&
+                    fc.TryGetProperty("name", out var fn) && fn.ValueKind == JsonValueKind.String)
+                {
+                    var argsObj = fc.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Object ? a.Clone() : default;
+                    toolCalls.Add(new
+                    {
+                        name = fn.GetString(),
+                        args = argsObj.ValueKind == JsonValueKind.Object ? argsObj : JsonDocument.Parse("{}").RootElement,
+                    });
+                }
+            }
+            var text = reply.ToString().Trim();
+            if (text.Length == 0 && toolCalls.Count == 0) return null;
+            return (text, toolCalls);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+        {
+            _logger.LogWarning(ex, "Gemini chat returned unexpected body");
+            return null;
+        }
+    }
+
+    private static object? NormalizeSchemaForGroq(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var obj = new Dictionary<string, object?>();
+                foreach (var prop in element.EnumerateObject())
+                {
+                    if (prop.Name == "type" && prop.Value.ValueKind == JsonValueKind.String)
+                    {
+                        obj[prop.Name] = (prop.Value.GetString() ?? string.Empty).ToLowerInvariant();
+                    }
+                    else if (prop.Name == "properties" && prop.Value.ValueKind == JsonValueKind.Object)
+                    {
+                        var props = new Dictionary<string, object?>();
+                        foreach (var p in prop.Value.EnumerateObject()) props[p.Name] = NormalizeSchemaForGroq(p.Value);
+                        obj[prop.Name] = props;
+                    }
+                    else
+                    {
+                        obj[prop.Name] = NormalizeSchemaForGroq(prop.Value);
+                    }
+                }
+                return obj;
+            case JsonValueKind.Array:
+                return element.EnumerateArray().Select(NormalizeSchemaForGroq).ToList();
+            case JsonValueKind.String:
+                return element.GetString();
+            case JsonValueKind.Number:
+                return element.TryGetInt64(out var l) ? l : element.GetDouble();
+            case JsonValueKind.True:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            default:
+                return null;
+        }
+    }
+
+    private static object[] BuildGroqTools()
+    {
+        var raw = JsonSerializer.SerializeToElement(CoachToolDeclarations);
+        var list = new List<object>();
+        foreach (var item in raw.EnumerateArray())
+        {
+            var fn = new Dictionary<string, object?>();
+            if (item.TryGetProperty("name", out var n)) fn["name"] = n.GetString();
+            if (item.TryGetProperty("description", out var d)) fn["description"] = d.GetString();
+            if (item.TryGetProperty("parameters", out var p)) fn["parameters"] = NormalizeSchemaForGroq(p);
+            list.Add(new { type = "function", function = fn });
+        }
+        return list.ToArray();
+    }
+
+    private async Task<(string reply, List<object> toolCalls)?> CompleteGroqChatAsync(
+        string systemPrompt, List<ChatMessage> messages, ChatRequest request, bool ar, string model, CancellationToken ct)
+    {
+        var key = GroqApiKey;
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        var groqMessages = new List<object> { new { role = "system", content = systemPrompt } };
+        foreach (var m in messages.Where(m => !string.IsNullOrWhiteSpace(m.Content)).TakeLast(14))
+        {
+            groqMessages.Add(new
+            {
+                role = string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user",
+                content = m.Content!.Trim(),
+            });
+        }
+        if (groqMessages.Count == 1)
+        {
+            groqMessages.Add(new { role = "user", content = ar ? "أهلاً!" : "Hey!" });
+        }
+        if (request.ToolExchange is { Count: > 0 })
+        {
+            var lines = request.ToolExchange.Select(x =>
+                $"- {x.Name}({x.Args?.GetRawText() ?? "{}"}) => {x.Response?.GetRawText() ?? "{}"}");
+            var summary = string.Join("\n", lines);
+            groqMessages.Add(new
+            {
+                role = "user",
+                content = ar
+                    ? $"نتيجة تنفيذ الأدوات للتو:\n{summary}\nأكد للمستخدم بإيجاز وطبيعية في 1-2 جملة بناءً على هذه النتيجة الدقيقة فقط."
+                    : $"Tool execution result:\n{summary}\nConfirm briefly in 1-2 natural sentences based strictly on these results.",
+            });
+        }
+
+        var toolsActive = request.AllowTools == true &&
+            !string.Equals(request.Mode, "proactive_checkin", StringComparison.OrdinalIgnoreCase) &&
+            (request.ToolExchange == null || request.ToolExchange.Count == 0);
+        var lastUser = messages.LastOrDefault(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
+        var bodyPayload = new Dictionary<string, object?>
+        {
+            ["model"] = model,
+            ["messages"] = groqMessages,
+            ["temperature"] = 0.6,
+            ["max_tokens"] = 1800,
+        };
+        if (toolsActive)
+        {
+            bodyPayload["tools"] = BuildGroqTools();
+            bodyPayload["tool_choice"] = IsActionRequest(lastUser) ? "required" : "auto";
+        }
+
+        var baseUrl = (_config["Groq:BaseUrl"] ?? "https://api.groq.com/openai/v1").TrimEnd('/');
+        var body = JsonSerializer.Serialize(bodyPayload);
+        using var http = _httpFactory.CreateClient();
+        http.Timeout = TimeSpan.FromSeconds(28);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+        req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var response = await http.SendAsync(req, ct);
+        var respBody = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Groq chat failed model={Model} status={Status}: {Body}", model, (int)response.StatusCode, respBody);
+            return null;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(respBody);
+            var message = doc.RootElement.GetProperty("choices")[0].GetProperty("message");
+            var text = message.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? (c.GetString() ?? string.Empty).Trim() : string.Empty;
+            var toolCalls = new List<object>();
+            if (message.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var tc in tcs.EnumerateArray())
+                {
+                    if (tc.TryGetProperty("function", out var fn) && fn.TryGetProperty("name", out var nm) && nm.ValueKind == JsonValueKind.String)
+                    {
+                        JsonElement argsEl = default;
+                        if (fn.TryGetProperty("arguments", out var a))
+                        {
+                            if (a.ValueKind == JsonValueKind.String)
+                            {
+                                try { argsEl = JsonSerializer.SerializeToElement(JsonSerializer.Deserialize<Dictionary<string, object?>>(a.GetString() ?? "{}") ?? new Dictionary<string, object?>()); }
+                                catch { argsEl = JsonSerializer.SerializeToElement(new Dictionary<string, object?>()); }
+                            }
+                            else if (a.ValueKind == JsonValueKind.Object) argsEl = a.Clone();
+                        }
+                        if (argsEl.ValueKind != JsonValueKind.Object) argsEl = JsonSerializer.SerializeToElement(new Dictionary<string, object?>());
+                        toolCalls.Add(new { name = nm.GetString(), args = argsEl });
+                    }
+                }
+            }
+            if (text.Length == 0 && toolCalls.Count == 0) return null;
+            return (text, toolCalls);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+        {
+            _logger.LogWarning(ex, "Groq chat returned unexpected body");
+            return null;
+        }
+    }
+
+    [HttpPost("groq-test")]
+    public async Task<IActionResult> GroqTest([FromBody] GroqTestRequest? request, CancellationToken ct)
+    {
+        var ar = !IsEnglish(request?.Lang);
+        if (string.IsNullOrWhiteSpace(GroqApiKey))
+        {
+            return Ok(new
+            {
+                ok = false,
+                configured = false,
+                error = ar ? "مفتاح Groq غير مهيأ على الخادم." : "Groq key is not configured on the server.",
+            });
+        }
+        var baseUrl = (_config["Groq:BaseUrl"] ?? "https://api.groq.com/openai/v1").TrimEnd('/');
+        var results = new List<object>();
+        string? firstWorking = null;
+        foreach (var model in GroqChatModels)
+        {
+            try
+            {
+                var body = JsonSerializer.Serialize(new
+                {
+                    model,
+                    messages = new[] { new { role = "user", content = "Reply with exactly: OK" } },
+                    max_tokens = 300,
+                    temperature = 0,
+                });
+                using var http = _httpFactory.CreateClient();
+                http.Timeout = TimeSpan.FromSeconds(18);
+                using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
+                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", GroqApiKey);
+                req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                using var response = await http.SendAsync(req, ct);
+                var respBody = await response.Content.ReadAsStringAsync(ct);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("Groq test {Model} failed status={Status}: {Body}", model, (int)response.StatusCode, respBody);
+                    results.Add(new { model, ok = false, error = ar ? "فشل الاتصال" : "Connection failed" });
+                    continue;
+                }
+                using var doc = JsonDocument.Parse(respBody);
+                var text = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+                var ok = !string.IsNullOrWhiteSpace(text);
+                results.Add(new { model, ok, error = ok ? (string?)null : (ar ? "رد فارغ" : "Empty reply") });
+                if (ok && firstWorking is null) firstWorking = model;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                _logger.LogWarning(ex, "Groq test {Model} failed", model);
+                results.Add(new { model, ok = false, error = ar ? "تعذر الوصول" : "Unreachable" });
+            }
+        }
+        if (firstWorking is not null)
+        {
+            return Ok(new
+            {
+                ok = true,
+                configured = true,
+                model = firstWorking,
+                models = results,
+                workingCount = results.Count,
+                message = ar
+                    ? $"Groq يعمل على الخادم. الموديلات المتاحة: {string.Join("، ", GroqChatModels)}"
+                    : $"Groq works on the server. Working models: {string.Join(", ", GroqChatModels)}",
+            });
+        }
+        return Ok(new
+        {
+            ok = false,
+            configured = true,
+            models = results,
+            error = ar ? "فشل الاتصال بـ Groq. راجع المفتاح أو الحصة." : "Groq connection failed. Check the key or quota.",
+        });
+    }
+
+    public sealed record GroqTestRequest(string? Lang);
 
     public sealed record ReflectionItem(string? DateKey, string? Content, string? BedtimeMood);
 
@@ -162,24 +751,72 @@ public sealed class CoachController : ControllerBase
         var name = string.IsNullOrWhiteSpace(request.UserName) ? (ar ? "صديقي" : "friend") : request.UserName!;
         var best = habits.OrderByDescending(h => h.StreakDays ?? 0).FirstOrDefault();
 
-        if (!_routerPlus.IsConfigured && IsGeminiConfigured && messages.Count > 0)
+        var preferred = (request.PreferredModel ?? "auto").Trim();
+        var preferGroq = preferred.StartsWith("groq:", StringComparison.OrdinalIgnoreCase);
+        var systemPromptFull = BuildSystemPrompt(request, habits, name, ar) + BuildCoachExtras(request, ar);
+        var hasConversation = messages.Count > 0 || request.Mode == "onboarding";
+
+        async Task<IActionResult?> TryGeminiAsync(string model)
         {
+            if (!IsGeminiConfigured || !hasConversation) return null;
             try
             {
-                var systemPrompt = BuildSystemPrompt(request, habits, name, ar);
-                var turns = messages
-                    .Where(m => !string.IsNullOrWhiteSpace(m.Content))
-                    .Select(m => (role: (string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user"), content: m.Content!.Trim()))
-                    .ToList();
-                var geminiReply = await CompleteGeminiAsync(systemPrompt, turns, ct);
-                if (!string.IsNullOrWhiteSpace(geminiReply))
+                var gemini = await CompleteGeminiChatAsync(systemPromptFull, messages, request, model, ct);
+                if (gemini is not null && (!string.IsNullOrWhiteSpace(gemini.Value.reply) || gemini.Value.toolCalls.Count > 0))
                 {
-                    return Ok(new { reply = geminiReply });
+                    return Ok(new { reply = gemini.Value.reply, toolCalls = gemini.Value.toolCalls, modelUsed = model });
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                _logger.LogWarning(ex, "Gemini coach call failed; using rule-based reply");
+                _logger.LogWarning(ex, "Gemini model {Model} failed", model);
+            }
+            return null;
+        }
+
+        async Task<IActionResult?> TryGroqAsync(string model)
+        {
+            if (string.IsNullOrWhiteSpace(GroqApiKey)) return null;
+            try
+            {
+                var groq = await CompleteGroqChatAsync(systemPromptFull, messages, request, ar, model, ct);
+                if (groq is not null && (!string.IsNullOrWhiteSpace(groq.Value.reply) || groq.Value.toolCalls.Count > 0))
+                {
+                    return Ok(new { reply = groq.Value.reply, toolCalls = groq.Value.toolCalls, modelUsed = "groq:" + model });
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning(ex, "Groq model {Model} failed", model);
+            }
+            return null;
+        }
+
+        // Manual provider choice first, then cross-provider fallback so chat keeps working.
+        if (preferGroq)
+        {
+            foreach (var m in ResolveGroqOrder(preferred))
+            {
+                var res = await TryGroqAsync(m);
+                if (res is not null) return res;
+            }
+            foreach (var m in GeminiChatModels)
+            {
+                var res = await TryGeminiAsync(m);
+                if (res is not null) return res;
+            }
+        }
+        else
+        {
+            foreach (var m in GeminiChatModels)
+            {
+                var res = await TryGeminiAsync(m);
+                if (res is not null) return res;
+            }
+            foreach (var m in ResolveGroqOrder(preferred))
+            {
+                var res = await TryGroqAsync(m);
+                if (res is not null) return res;
             }
         }
 
@@ -331,85 +968,40 @@ public sealed class CoachController : ControllerBase
     [HttpPost("tts")]
     public async Task<IActionResult> Tts([FromBody] TtsRequest request, CancellationToken ct)
     {
-        var text = (request.Text ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(text))
+        if (string.IsNullOrWhiteSpace(GeminiTtsService.PrepareArabicTextForEgyptianSpeech(request.Text ?? string.Empty)))
         {
             return BadRequest(new { error = "Text is required for TTS." });
         }
 
-        var lang = string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ar";
+        var options = new TtsOptions(
+            request.Text ?? string.Empty,
+            request.Lang ?? "ar",
+            request.VoiceId,
+            request.Persona,
+            request.UserGender,
+            request.PreferFastFallback ?? false);
 
-        try
+        var result = await _tts.SynthesizeAsync(options, null, ct);
+        if (!string.IsNullOrEmpty(result.AudioBase64))
         {
-            var audio = await SynthesizeAsync(text, lang, ct);
-            if (audio.Length > 0)
+            return Ok(new
             {
-                return Ok(new
-                {
-                    audioBase64 = Convert.ToBase64String(audio),
-                    mimeType = "audio/mpeg",
-                });
-            }
+                audioBase64 = result.AudioBase64,
+                mimeType = result.MimeType ?? "audio/wav",
+                engine = result.Engine,
+                voiceId = result.VoiceId,
+            });
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+
+        if (ct.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "TTS synthesis failed");
+            return new StatusCodeResult(499);
         }
 
-        // Nothing from the server -> the client falls back to browser speech synthesis.
-        return Ok(new { localFallback = true });
-    }
-
-    /// <summary>
-    /// يحوّل النص لصوت MP3 بخدمة قراءة مجانية (من غير مفتاح). النص الطويل
-    /// بيتقسم لجمل قصيرة والملفات بتتلزق ورا بعضها في ملف صوتي واحد.
-    /// </summary>
-    private async Task<byte[]> SynthesizeAsync(string text, string lang, CancellationToken ct)
-    {
-        using var memory = new MemoryStream();
-        foreach (var chunk in SplitForSpeech(text))
+        return StatusCode(502, new
         {
-            var url =
-                "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + lang +
-                "&q=" + Uri.EscapeDataString(chunk);
-
-            using var http = _httpFactory.CreateClient();
-            http.Timeout = TimeSpan.FromSeconds(15);
-            http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
-
-            using var response = await http.GetAsync(url, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new HttpRequestException($"TTS returned {(int)response.StatusCode}.");
-            }
-
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            await stream.CopyToAsync(memory, ct);
-        }
-
-        return memory.ToArray();
-    }
-
-    /// <summary>يقسم النص لجزئيات ~180 حرف عند علامات الترقيم.</summary>
-    private static IEnumerable<string> SplitForSpeech(string text, int max = 180)
-    {
-        var clean = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        while (clean.Length > max)
-        {
-            var cut = clean.LastIndexOfAny(['.', '!', '؟', '?', '،', ',', ' '], max - 1);
-            if (cut <= 20)
-            {
-                cut = max - 1;
-            }
-
-            yield return clean[..(cut + 1)].Trim();
-            clean = clean[(cut + 1)..].Trim();
-        }
-
-        if (clean.Length > 0)
-        {
-            yield return clean;
-        }
+            error = result.ErrorMessage ?? "Could not synthesize speech audio right now.",
+        });
     }
 
     /// <summary>
@@ -481,8 +1073,529 @@ public sealed class CoachController : ControllerBase
         }
     }
 
-    public sealed record TtsRequest(string? Text, string? Lang);
+    public sealed record TtsRequest(
+        string? Text,
+        string? Lang,
+        string? VoiceId = null,
+        string? Persona = null,
+        string? UserGender = null,
+        bool? PreferFastFallback = null);
+    public sealed record TtsStreamRequest(string? Text, string? Lang, string? VoiceId, string? Persona, string? UserGender);
     public sealed record TranscribeRequest(string? AudioBase64, string? MimeType, string? Lang);
+    public sealed record GeminiHealthRequest(string? Lang);
+    public sealed record TranslateNameRequest(string? Text, string? From, string? Kind);
+    public sealed record TranslateRequest(string? Text, string? TargetLang, string? Kind);
+
+    [HttpPost("tts-stream")]
+    public async Task<IActionResult> TtsStream([FromBody] TtsStreamRequest request, CancellationToken ct)
+    {
+        var text = request.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(GeminiTtsService.PrepareArabicTextForEgyptianSpeech(text)))
+        {
+            return BadRequest(new { error = "Text is required for TTS." });
+        }
+
+        var options = new TtsOptions(
+            text,
+            request.Lang ?? "ar",
+            request.VoiceId,
+            request.Persona,
+            request.UserGender,
+            false);
+
+        Response.StatusCode = StatusCodes.Status200OK;
+        Response.ContentType = "application/x-ndjson; charset=utf-8";
+        Response.Headers["Cache-Control"] = "no-cache, no-transform";
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        var wroteAny = false;
+
+        async Task WriteLineAsync(object payload)
+        {
+            if (ct.IsCancellationRequested) return;
+            wroteAny = true;
+            var line = JsonSerializer.Serialize(payload) + "\n";
+            await Response.WriteAsync(line, ct);
+            await Response.Body.FlushAsync(ct);
+        }
+
+        TtsResult result;
+        try
+        {
+            result = await _tts.SynthesizeAsync(
+                options,
+                async pcmBuf =>
+                {
+                    await WriteLineAsync(new
+                    {
+                        chunk = Convert.ToBase64String(pcmBuf),
+                        sampleRate = 24000,
+                    });
+                },
+                ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "TTS stream synthesis failed");
+            if (!wroteAny)
+            {
+                Response.StatusCode = StatusCodes.Status502BadGateway;
+                return new JsonResult(new { error = "Could not synthesize speech audio right now." });
+            }
+            await WriteLineAsync(new { done = true, error = "Speech stream ended early" });
+            return new EmptyResult();
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
+
+        if (result.Streamed)
+        {
+            await WriteLineAsync(new
+            {
+                done = true,
+                engine = result.Engine,
+                voiceId = result.VoiceId,
+            });
+            return new EmptyResult();
+        }
+
+        if (!string.IsNullOrEmpty(result.AudioBase64))
+        {
+            await WriteLineAsync(new
+            {
+                audioBase64 = result.AudioBase64,
+                mimeType = result.MimeType ?? "audio/wav",
+                engine = result.Engine,
+                voiceId = result.VoiceId,
+                done = true,
+            });
+            return new EmptyResult();
+        }
+
+        if (!wroteAny)
+        {
+            Response.StatusCode = StatusCodes.Status502BadGateway;
+            return new JsonResult(new
+            {
+                error = result.ErrorMessage ?? "Could not synthesize speech audio right now.",
+            });
+        }
+
+        await WriteLineAsync(new
+        {
+            done = true,
+            error = result.ErrorMessage ?? "Speech stream ended early",
+        });
+        return new EmptyResult();
+    }
+
+    private const string GeminiModel = "gemini-3.5-flash-lite";
+    private const string TinyPngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+    /// <summary>Shared call to Gemini generateContent; returns reply text or null on any failure.</summary>
+    private async Task<string?> GenerateGeminiTextAsync(object payload, TimeSpan timeout, CancellationToken ct)
+    {
+        if (!IsGeminiConfigured) return null;
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{GeminiModel}:generateContent?key={Uri.EscapeDataString(GeminiApiKey)}";
+        try
+        {
+            using var http = _httpFactory.CreateClient();
+            http.Timeout = timeout;
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync(url, content, ct);
+            var respBody = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Gemini call failed status={Status}", (int)response.StatusCode);
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(respBody);
+            return doc.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString()?.Trim();
+        }
+        catch (Exception ex) when (
+            ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException ||
+            (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            _logger.LogWarning(ex, "Gemini call failed");
+            return null;
+        }
+    }
+
+    [HttpPost("/api/gemini/health")]
+    public async Task<IActionResult> GeminiHealth([FromBody] GeminiHealthRequest request, CancellationToken ct)
+    {
+        var lang = string.Equals(request.Lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ar";
+        if (!IsGeminiConfigured)
+        {
+            return StatusCode(502, new
+            {
+                ok = false,
+                message = lang == "ar" ? "مفتاح Gemini غير مضاف على الخادم." : "Gemini API key is not configured on the server.",
+            });
+        }
+
+        // Same tiny image probe as server.ts: checks text and vision together.
+        var payload = new
+        {
+            contents = new[]
+            {
+                new
+                {
+                    parts = new object[]
+                    {
+                        new { inlineData = new { mimeType = "image/png", data = TinyPngBase64 } },
+                        new { text = "Reply with OK." },
+                    },
+                },
+            },
+        };
+        var probeText = await GenerateGeminiTextAsync(payload, TimeSpan.FromSeconds(5), ct);
+        if (string.IsNullOrEmpty(probeText))
+        {
+            return StatusCode(502, new
+            {
+                ok = false,
+                message = lang == "ar" ? "تعذر الحصول على استجابة من Gemini على الخادم." : "Gemini server probe failed.",
+            });
+        }
+
+        return Ok(new
+        {
+            ok = true,
+            model = GeminiModel,
+            message = lang == "ar"
+                ? $"متصل بنجاح عبر الخادم ({GeminiModel})"
+                : $"Connected on server via {GeminiModel}",
+        });
+    }
+
+    private static readonly object HabitTranslationCacheLock = new();
+    private static readonly Dictionary<string, (string nameAr, string nameEn, bool isProperNoun)> HabitNameTranslationCache = new();
+    private static readonly Queue<string> HabitNameTranslationCacheOrder = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<DateTime>> TranslateRateBuckets = new();
+    private static readonly object TranslateRateLock = new();
+    private const int TranslateRateLimit = 40;
+    private static readonly TimeSpan TranslateRateWindow = TimeSpan.FromMinutes(1);
+
+    private static string CleanHabitDisplayName(string raw) => HabitNameText.CleanHabitDisplayName(raw);
+
+    private static bool IsProperNounHabitName(string rawName) => HabitNameText.IsProperNounHabitName(rawName);
+
+    private static string NormalizeTranslationKey(string cleaned) => HabitNameText.NormalizeHabitPhrase(cleaned);
+
+    private static bool TryGetCachedHabitTranslation(
+        string cacheKey,
+        out (string nameAr, string nameEn, bool isProperNoun) cached)
+    {
+        lock (HabitTranslationCacheLock)
+        {
+            return HabitNameTranslationCache.TryGetValue(cacheKey, out cached);
+        }
+    }
+
+    private static void StoreCachedHabitTranslation(
+        string cacheKey,
+        (string nameAr, string nameEn, bool isProperNoun) value)
+    {
+        lock (HabitTranslationCacheLock)
+        {
+            if (!HabitNameTranslationCache.ContainsKey(cacheKey))
+            {
+                if (HabitNameTranslationCache.Count >= 1000 && HabitNameTranslationCacheOrder.Count > 0)
+                {
+                    var oldestKey = HabitNameTranslationCacheOrder.Dequeue();
+                    HabitNameTranslationCache.Remove(oldestKey);
+                }
+                HabitNameTranslationCacheOrder.Enqueue(cacheKey);
+            }
+            HabitNameTranslationCache[cacheKey] = value;
+        }
+    }
+
+    private static Dictionary<string, object?> BuildHabitTranslationResponse(
+        string nameAr,
+        string nameEn,
+        bool isProperNoun,
+        bool cached)
+    {
+        var response = new Dictionary<string, object?>
+        {
+            ["nameAr"] = nameAr,
+            ["nameEn"] = nameEn,
+            ["cached"] = cached,
+        };
+        if (isProperNoun)
+        {
+            response["isProperNoun"] = true;
+        }
+        return response;
+    }
+
+    private bool IsTranslateRateLimited(string ipKey)
+    {
+        var now = DateTime.UtcNow;
+        lock (TranslateRateLock)
+        {
+            if (!TranslateRateBuckets.TryGetValue(ipKey, out var list))
+            {
+                list = new List<DateTime>();
+                TranslateRateBuckets[ipKey] = list;
+            }
+            list.RemoveAll(ts => now - ts >= TranslateRateWindow);
+            if (list.Count >= TranslateRateLimit)
+            {
+                return true;
+            }
+            list.Add(now);
+            if (TranslateRateBuckets.Count > 500)
+            {
+                var oldest = TranslateRateBuckets.Keys.FirstOrDefault(k => k != ipKey);
+                if (oldest is not null) TranslateRateBuckets.TryRemove(oldest, out _);
+            }
+            return false;
+        }
+    }
+
+    private static string CleanTranslationField(string val)
+    {
+        var trimmed = val.Trim().Trim('"', '\'', '«', '“', '»', '”');
+        return string.Join(' ', trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static (string nameAr, string nameEn, bool isProperNoun)? ValidateHabitNameTranslationPair(JsonElement obj, string sourceText)
+    {
+        if (!obj.TryGetProperty("nameAr", out var arEl) || arEl.ValueKind != JsonValueKind.String ||
+            !obj.TryGetProperty("nameEn", out var enEl) || enEl.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var nameAr = CleanTranslationField(arEl.GetString() ?? string.Empty);
+        var nameEn = CleanTranslationField(enEl.GetString() ?? string.Empty);
+        if (nameAr.Length == 0 || nameEn.Length == 0) return null;
+        if (nameAr.Length > 80 || nameEn.Length > 80) return null;
+        if (nameAr.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > 10 ||
+            nameEn.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > 10)
+        {
+            return null;
+        }
+
+        var isProperNoun =
+            (obj.TryGetProperty("isProperNoun", out var pnEl) && pnEl.ValueKind == JsonValueKind.True) ||
+            IsProperNounHabitName(sourceText);
+        if (isProperNoun)
+        {
+            return (nameAr, nameEn, true);
+        }
+
+        var hasArabicInAr = nameAr.Any(c => c >= '\u0600' && c <= '\u06FF');
+        var hasLatinInEn = nameEn.Any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
+        if (!hasArabicInAr || !hasLatinInEn) return null;
+
+        return (nameAr, nameEn, false);
+    }
+
+    [HttpPost("/api/habits/translate-name")]
+    public async Task<IActionResult> TranslateName([FromBody] TranslateNameRequest request, CancellationToken ct)
+    {
+        var rawText = (request.Text ?? string.Empty).Trim();
+        var cleanedDisplay = CleanHabitDisplayName(rawText);
+        var cleaned = cleanedDisplay.Length > 0 ? cleanedDisplay : rawText;
+
+        if (cleaned.Length == 0 || cleaned.Length > 160)
+        {
+            return BadRequest(new { error = "Valid short habit or task name is required." });
+        }
+
+        var kind = request.Kind == "task" ? "task" : "habit";
+        var hasAr = cleaned.Any(c => c >= '\u0600' && c <= '\u06FF');
+        var hasEn = cleaned.Any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
+        var from = request.From == "ar" || request.From == "en" ? request.From : (hasAr ? "ar" : "en");
+        var properNoun = IsProperNounHabitName(cleaned);
+
+        if (properNoun || (hasAr && hasEn))
+        {
+            return Ok(new
+            {
+                nameAr = cleaned,
+                nameEn = cleaned,
+                isProperNoun = properNoun,
+                cached = false,
+            });
+        }
+
+        var normKey = NormalizeTranslationKey(cleaned);
+        if (normKey.Length == 0)
+        {
+            normKey = System.Text.RegularExpressions.Regex.Replace(cleaned.ToLowerInvariant(), @"\s+", " ");
+        }
+        var cacheKey = $"{kind}:{normKey}";
+        if (TryGetCachedHabitTranslation(cacheKey, out var cached))
+        {
+            return Ok(BuildHabitTranslationResponse(
+                cached.nameAr,
+                cached.nameEn,
+                cached.isProperNoun,
+                cached: true));
+        }
+
+        var ipKey = HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "local";
+        if (IsTranslateRateLimited(ipKey))
+        {
+            return StatusCode(429, new
+            {
+                error = "Too many translation requests",
+                nameAr = cleaned,
+                nameEn = cleaned,
+                fallback = true,
+            });
+        }
+
+        var prompt =
+            "You localize short habit and to-do names for the bilingual Arabic/English app MA3AK.\n" +
+            $"Input ({kind}, source=\"{from}\"): \"{cleaned}\"\n\n" +
+            "Rules:\n" +
+            "1. Produce natural, idiomatic " + kind + " titles (usually 1–4 words) — NOT literal word-by-word translations.\n" +
+            "2. Preserve the exact intent (quit / reduce / build):\n" +
+            "   - \"المخدرات\" <-> nameAr: \"المخدرات\", nameEn: \"Drugs\"\n" +
+            "   - \"Quit Drugs\" <-> nameAr: \"الابتعاد عن المخدرات\", nameEn: \"Quit Drugs\"\n" +
+            "   - \"Reading before bed\" <-> nameAr: \"القراءة قبل النوم\", nameEn: \"Reading Before Bed\"\n" +
+            "   - \"تقليل القهوة\" <-> nameAr: \"تقليل القهوة\", nameEn: \"Reduce Coffee\"\n" +
+            "3. Keep standalone brand names or proper nouns (like \"TikTok\", \"Netflix\") or already bilingual titles unchanged in both fields and set isProperNoun: true.\n" +
+            "4. Keep the original language side clean and idiomatic (nameAr in natural Arabic, nameEn in concise Title Case English).\n" +
+            "5. Return ONLY strict JSON matching the schema, with zero explanation.";
+
+        var payload = new
+        {
+            contents = new[] { new { parts = new[] { new { text = prompt } } } },
+            generationConfig = new
+            {
+                responseMimeType = "application/json",
+                responseSchema = new
+                {
+                    type = "OBJECT",
+                    properties = new
+                    {
+                        nameAr = new { type = "STRING" },
+                        nameEn = new { type = "STRING" },
+                        isProperNoun = new { type = "BOOLEAN" },
+                    },
+                    required = new[] { "nameAr", "nameEn" },
+                },
+                maxOutputTokens = 160,
+                thinkingConfig = new { thinkingLevel = "LOW" },
+            },
+        };
+        var raw = await GenerateGeminiTextAsync(payload, TimeSpan.FromSeconds(12), ct);
+        var parsed = ParseJsonObject(raw);
+        if (parsed is not null)
+        {
+            var validated = ValidateHabitNameTranslationPair(parsed.Value, cleaned);
+            if (validated is not null)
+            {
+                StoreCachedHabitTranslation(
+                    cacheKey,
+                    (validated.Value.nameAr, validated.Value.nameEn, validated.Value.isProperNoun));
+                return Ok(BuildHabitTranslationResponse(
+                    validated.Value.nameAr,
+                    validated.Value.nameEn,
+                    validated.Value.isProperNoun,
+                    cached: false));
+            }
+        }
+
+        return Ok(new { nameAr = cleaned, nameEn = cleaned, fallback = true });
+    }
+
+    [HttpPost("/api/translate")]
+    public async Task<IActionResult> Translate([FromBody] TranslateRequest request, CancellationToken ct)
+    {
+        var cleaned = (request.Text ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cleaned) || cleaned.Length > 200)
+        {
+            return BadRequest(new { error = "Valid short text is required." });
+        }
+
+        var target = request.TargetLang == "ar" ? "ar" : "en";
+        var kindLabel = request.Kind == "task" ? "task" : "habit";
+        var prompt = target == "en"
+            ? $"Translate this short {(kindLabel == "task" ? "to-do task" : "habit")} title into concise natural English (Title Case, no quotes, no explanation): \"{cleaned}\""
+            : $"ترجم عنوان {(kindLabel == "task" ? "المهمة" : "العادة")} القصير التالي إلى عربية واضحة وموجزة ومناسبة للتطبيق (بدون علامات تنصيص أو شرح): \"{cleaned}\"";
+
+        var payload = new
+        {
+            contents = new[] { new { parts = new[] { new { text = prompt } } } },
+            generationConfig = new
+            {
+                responseMimeType = "application/json",
+                responseSchema = new
+                {
+                    type = "OBJECT",
+                    properties = new { translatedText = new { type = "STRING" } },
+                    required = new[] { "translatedText" },
+                },
+                maxOutputTokens = 256,
+                thinkingConfig = new { thinkingLevel = "LOW" },
+            },
+        };
+        var raw = await GenerateGeminiTextAsync(payload, TimeSpan.FromSeconds(12), ct);
+        var parsed = ParseJsonObject(raw);
+        if (parsed is not null && parsed.Value.TryGetProperty("translatedText", out var ttEl))
+        {
+            var translatedText = (ttEl.GetString() ?? string.Empty).Trim().Trim('"', '«', '“', '»', '”');
+            if (!string.IsNullOrEmpty(translatedText))
+            {
+                return Ok(new { translatedText });
+            }
+        }
+
+        return Ok(new { translatedText = (string?)null });
+    }
+
+    private static JsonElement? ParseJsonObject(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            var firstNewline = trimmed.IndexOf('\n');
+            trimmed = firstNewline >= 0 ? trimmed[(firstNewline + 1)..] : trimmed;
+            if (trimmed.EndsWith("```", StringComparison.Ordinal))
+            {
+                trimmed = trimmed[..^3];
+            }
+            trimmed = trimmed.Trim();
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+            return doc.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private async Task<string?> CompleteGeminiAsync(string systemPrompt, IEnumerable<(string role, string content)> turns, CancellationToken ct)
     {

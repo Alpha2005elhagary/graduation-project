@@ -183,6 +183,7 @@ class HomeScreen extends StatelessWidget {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: <Widget>[
+                  _Shortcut(icon: Icons.camera_alt_outlined, label: s.pick(ar: 'تحقق بالكاميرا', en: 'Camera verify'), onTap: () => context.push('/proof')),
                   _Shortcut(icon: Icons.auto_awesome_outlined, label: s.t('smart_plan_title'), onTap: () => context.push('/plan')),
                   _Shortcut(icon: Icons.insert_chart_outlined_rounded, label: s.t('analytics_title'), onTap: () => context.push('/analytics')),
                   _Shortcut(icon: Icons.emoji_events_outlined, label: s.t('achievements_title'), onTap: () => context.push('/achievements')),

@@ -21,6 +21,10 @@ dependencies:
   superwallkit_flutter: 2.9.0
   image_picker: ^1.2.4
   image: ^4.13.1
+  flutter_local_notifications: ^23.2.0
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
+  record: ^7.2.0
 
 dev_dependencies:
   flutter_test:

@@ -6,18 +6,26 @@ class SendCoachMessageUseCase {
 
   final CoachRepository _repository;
 
-  Future<String> call({
+  Future<Map<String, dynamic>> call({
     required List<ChatMessage> messages,
     required List<Habit> habits,
+    required List<TaskItem> tasks,
     required String userName,
     required String lang,
     String? profileText,
+    bool allowTools = true,
+    List<Map<String, dynamic>>? toolExchange,
+    String? preferredModel,
   }) =>
       _repository.sendMessage(
         messages: messages,
         habits: habits,
+        tasks: tasks,
         userName: userName,
         lang: lang,
         profileText: profileText,
+        allowTools: allowTools,
+        toolExchange: toolExchange,
+        preferredModel: preferredModel,
       );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Info, X } from "lucide-react";
 import type { Language } from "../types";
 import {
   DEFAULT_TASK_DURATION_MINUTES,
@@ -16,6 +16,7 @@ export type ConfirmKind =
   | "delete_task"
   | "rename_task"
   | "update_task_time"
+  | "info"
   | "generic";
 
 export interface ConfirmTaskTimeValues {
@@ -30,6 +31,7 @@ export interface ConfirmRequestOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  infoOnly?: boolean;
   showTaskTimeInputs?: boolean;
   initialTaskTime?: {
     scheduledTime?: string;
@@ -57,6 +59,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onCancel,
 }) => {
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [timeDraft, setTimeDraft] = useState("");
@@ -94,7 +97,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         : null;
 
     const rafId = window.requestAnimationFrame(() => {
-      cancelButtonRef.current?.focus();
+      if (request?.infoOnly) {
+        confirmButtonRef.current?.focus();
+      } else {
+        cancelButtonRef.current?.focus();
+      }
     });
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -123,13 +130,25 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   }
 
   const isDanger = Boolean(request.danger);
+  const isInfoOnly = Boolean(request.infoOnly);
   const confirmLabel =
-    request.confirmLabel?.trim() || (lang === "ar" ? "نعم" : "Yes");
+    request.confirmLabel?.trim() ||
+    (isInfoOnly
+      ? lang === "ar"
+        ? "حسناً"
+        : "OK"
+      : lang === "ar"
+      ? "نعم"
+      : "Yes");
   const cancelLabel =
     request.cancelLabel?.trim() || (lang === "ar" ? "لا" : "No");
   const defaultTitle =
     request.title?.trim() ||
-    (isDanger
+    (isInfoOnly
+      ? lang === "ar"
+        ? "تنبيه"
+        : "Notice"
+      : isDanger
       ? lang === "ar"
         ? "تأكيد الحذف"
         : "Confirm Deletion"
@@ -181,6 +200,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             >
               {isDanger ? (
                 <AlertTriangle className="w-5 h-5" />
+              ) : isInfoOnly ? (
+                <Info className="w-5 h-5" />
               ) : (
                 <CheckCircle2 className="w-5 h-5" />
               )}
@@ -291,19 +312,22 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         )}
 
         <div className="flex items-center justify-end gap-2.5 pt-1">
-          <button
-            ref={cancelButtonRef}
-            type="button"
-            data-testid="confirm-dialog-no"
-            onClick={onCancel}
-            className="min-h-[44px] px-5 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/40 transition-colors cursor-pointer"
-          >
-            {cancelLabel}
-          </button>
+          {!isInfoOnly && (
+            <button
+              ref={cancelButtonRef}
+              type="button"
+              data-testid="confirm-dialog-no"
+              onClick={onCancel}
+              className="min-h-[44px] px-5 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/40 transition-colors cursor-pointer"
+            >
+              {cancelLabel}
+            </button>
+          )}
 
           <button
+            ref={confirmButtonRef}
             type="button"
-            data-testid="confirm-dialog-yes"
+            data-testid={isInfoOnly ? "confirm-dialog-ok" : "confirm-dialog-yes"}
             onClick={handleConfirmClick}
             className={`min-h-[44px] px-5 py-2 rounded-2xl text-white text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 transition-colors cursor-pointer ${
               isDanger

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/bedtime_mode.dart';
 import '../core/theme/theme_view_model.dart';
 import '../features/app_state/presentation/viewmodels/app_state_view_model.dart';
 import '../features/auth/presentation/viewmodels/auth_view_model.dart';
@@ -33,12 +36,23 @@ class Ma3akApp extends StatefulWidget {
 class _Ma3akAppState extends State<Ma3akApp> {
   late final ThemeViewModel _theme;
   late final AppRouter _router;
+  Timer? _bedtimeTicker;
+  DateTime _now = DateTime.now();
 
   @override
   void initState() {
     super.initState();
     _theme = ThemeViewModel(widget.dependencies.prefs);
     _router = AppRouter(widget.authViewModel);
+    _bedtimeTicker = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _bedtimeTicker?.cancel();
+    super.dispose();
   }
 
   @override
@@ -61,6 +75,13 @@ class _Ma3akAppState extends State<Ma3akApp> {
       ],
       child: Consumer<ThemeViewModel>(
         builder: (BuildContext context, ThemeViewModel theme, _) {
+          final state = context.watch<AppStateViewModel>().state;
+          final bool bedtimeActive = BedtimeMode.isActive(state.bedtimeSettings, _now);
+          final bool warmActive = bedtimeActive && state.bedtimeSettings.warmTintEnabled;
+          final AppThemeMode baseMode = theme.themeMode == AppThemeMode.sleep
+              ? AppThemeMode.light
+              : theme.themeMode;
+          final AppThemeMode effectiveMode = warmActive ? AppThemeMode.sleep : baseMode;
           return MaterialApp.router(
             title: 'MA3AK | معاك',
             debugShowCheckedModeBanner: false,
@@ -72,8 +93,9 @@ class _Ma3akAppState extends State<Ma3akApp> {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
-            theme: AppTheme.of(theme.themeMode == AppThemeMode.dark ? AppThemeMode.dark : theme.themeMode),
-            themeMode: theme.materialThemeMode,
+            theme: AppTheme.of(effectiveMode),
+            darkTheme: AppTheme.of(baseMode == AppThemeMode.dark && !warmActive ? AppThemeMode.dark : effectiveMode),
+            themeMode: warmActive ? ThemeMode.light : theme.materialThemeMode,
           );
         },
       ),

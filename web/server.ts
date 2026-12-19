@@ -2726,7 +2726,7 @@ Return strict JSON in English:
     };
 
     if (!params.preferFastFallback && process.env.GEMINI_API_KEY) {
-      if (isArabic && requestedVoice !== "Fenrir") {
+      if (isArabic) {
         const streamedOk = await tryLiveTtsAllChunks();
         if (streamedOk && params.onStreamPcmChunk) {
           return {

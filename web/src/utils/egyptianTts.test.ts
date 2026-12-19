@@ -86,15 +86,17 @@ test("getVoiceFallbackChain preserves voice gender", () => {
   }
 });
 
-test("getLiveVoiceNameForCoach maps non-Tarek Arabic voices to native ar-EG voices while keeping Fenrir (طارق) unchanged", () => {
-  assert.equal(getLiveVoiceNameForCoach("Fenrir", true), "Fenrir");
+test("getLiveVoiceNameForCoach maps every Arabic voice (including Fenrir) to native ar-EG voices", () => {
   assert.equal(getLiveVoiceNameForCoach("Fenrir", false), "Fenrir");
 
-  for (const voice of ["Puck", "Charon", "Aoede", "Kore", "Zephyr"] as const) {
+  for (const voice of ["Puck", "Fenrir", "Charon", "Aoede", "Kore", "Zephyr"] as const) {
     const arName = getLiveVoiceNameForCoach(voice, true);
     assert.match(arName, /^ar-eg-/);
     assert.equal(getLiveVoiceNameForCoach(voice, false), voice);
   }
+
+  const fenrirChain = getLiveVoiceFallbackChain("Fenrir", true);
+  assert.equal(fenrirChain[0], "ar-eg-podcaster-6");
 
   const femaleChain = getLiveVoiceFallbackChain("Aoede", true);
   assert.equal(femaleChain[0].startsWith("ar-eg-"), true);

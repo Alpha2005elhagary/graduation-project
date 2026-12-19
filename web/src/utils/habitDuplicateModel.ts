@@ -361,6 +361,90 @@ function removeFillerWords(tokens: string[]): string[] {
   return tokens.filter((t) => !FILLER_WORDS.has(t));
 }
 
+const SIZE_INTENSITY_FILLER_PHRASES: readonly string[] = [
+  "a lot of",
+  "a lot",
+  "very much",
+  "so much",
+  "بشكل كبير",
+  "بشكل كويس",
+];
+
+const SIZE_INTENSITY_FILLER_WORDS = new Set<string>([
+  "كبير",
+  "كبيره",
+  "صغير",
+  "صغيره",
+  "ضخم",
+  "ضخمه",
+  "جدا",
+  "كثير",
+  "كتير",
+  "كثيره",
+  "كتيره",
+  "شويه",
+  "كويس",
+  "كويسه",
+  "بارد",
+  "بارده",
+  "ساقع",
+  "ساقعه",
+  "ساخن",
+  "ساخنه",
+  "سخن",
+  "سخنه",
+  "دافئ",
+  "دافئه",
+  "دافي",
+  "دافيه",
+  "فاتر",
+  "فاتره",
+  "big",
+  "large",
+  "small",
+  "huge",
+  "very",
+  "really",
+  "super",
+  "much",
+  "lot",
+  "lots",
+  "cold",
+  "cool",
+  "hot",
+  "warm",
+  "good",
+  "nice",
+  "great",
+  "fresh",
+]);
+
+function removeFillerAndSizeWords(tokens: string[]): string[] {
+  if (tokens.length <= 1) return tokens;
+  let out = [...tokens];
+
+  for (const phrase of SIZE_INTENSITY_FILLER_PHRASES) {
+    const pWords = phrase.split(" ");
+    for (let i = 0; i <= out.length - pWords.length; ) {
+      let match = true;
+      for (let j = 0; j < pWords.length; j++) {
+        if (out[i + j] !== pWords[j]) {
+          match = false;
+          break;
+        }
+      }
+      if (match && out.length - pWords.length >= 1) {
+        out.splice(i, pWords.length);
+      } else {
+        i++;
+      }
+    }
+  }
+
+  const filtered = out.filter((t) => !SIZE_INTENSITY_FILLER_WORDS.has(t));
+  return filtered.length >= 1 ? filtered : out;
+}
+
 interface CanonicalSubjectSpec {
   key: string;
   displayAr: string;
@@ -1360,7 +1444,7 @@ export function parseHabitConcept(
   }
 
   const containerRes = stripAndNormalizeContainerQualifiers(tokens);
-  tokens = containerRes.remainingTokens;
+  tokens = removeFillerAndSizeWords(containerRes.remainingTokens);
   const qtyQualifiers = containerRes.qtyQualifiers;
 
   tokens = stripStandaloneArticles(tokens);
@@ -4552,62 +4636,88 @@ export function findSavedDuplicatePairs<
   TTask extends SemanticDedupeExistingItem & { completed?: boolean }
 >(habits: readonly THabit[], tasks: readonly TTask[]): Array<SavedDuplicatePair<THabit | TTask>> {
   const pairs: Array<SavedDuplicatePair<THabit | TTask>> = [];
-  const pairedHabitIds = new Set<string>();
+
+  // Group same-meaning active habits so 3+ duplicates all merge into the single highest-streak winner
   const activeHabits = habits.filter((h) => !h.archived);
-
+  const groupedHabitIds = new Set<string>();
   for (let i = 0; i < activeHabits.length; i++) {
-    const hA = activeHabits[i];
-    if (pairedHabitIds.has(hA.id)) continue;
-    const rest = activeHabits.slice(i + 1).filter((h) => !pairedHabitIds.has(h.id));
-    if (rest.length === 0) continue;
+    const seed = activeHabits[i];
+    if (groupedHabitIds.has(seed.id)) continue;
 
-    const nameA = pickPrimaryDisplayName(hA);
-    if (!nameA) continue;
-    const res = findSemanticDuplicate(
-      { name: nameA, type: hA.type },
-      rest,
-      "habit"
-    );
-    if (res.relation === "same" && res.match) {
-      const hB = res.match;
-      const keepItem = pickHabitToKeep(hA, hB);
-      const dropItem = keepItem.id === hA.id ? hB : hA;
-      pairedHabitIds.add(hA.id);
-      pairedHabitIds.add(hB.id);
-      pairs.push({
-        pairKey: `habit:${[hA.id, hB.id].sort().join(":")}`,
-        kind: "habit",
-        keepItem,
-        dropItem,
-      });
+    const group: THabit[] = [seed];
+    groupedHabitIds.add(seed.id);
+
+    for (let j = i + 1; j < activeHabits.length; j++) {
+      const candidate = activeHabits[j];
+      if (groupedHabitIds.has(candidate.id)) continue;
+      const candidateName = pickPrimaryDisplayName(candidate);
+      if (!candidateName) continue;
+      const res = findSemanticDuplicate(
+        { name: candidateName, type: candidate.type },
+        group,
+        "habit"
+      );
+      if (res.relation === "same") {
+        group.push(candidate);
+        groupedHabitIds.add(candidate.id);
+      }
+    }
+
+    if (group.length >= 2) {
+      let winner = group[0];
+      for (let k = 1; k < group.length; k++) {
+        winner = pickHabitToKeep(winner, group[k]);
+      }
+      for (const item of group) {
+        if (item.id === winner.id) continue;
+        pairs.push({
+          pairKey: `habit:${[winner.id, item.id].sort().join(":")}`,
+          kind: "habit",
+          keepItem: winner,
+          dropItem: item,
+        });
+      }
     }
   }
 
-  const pairedTaskIds = new Set<string>();
+  // Group same-meaning open tasks so 3+ duplicates all merge into the first open task
   const openTasks = tasks.filter((t) => !t.completed);
+  const groupedTaskIds = new Set<string>();
   for (let i = 0; i < openTasks.length; i++) {
-    const tA = openTasks[i];
-    if (pairedTaskIds.has(tA.id)) continue;
-    const rest = openTasks.slice(i + 1).filter((t) => !pairedTaskIds.has(t.id));
-    if (rest.length === 0) continue;
+    const seed = openTasks[i];
+    if (groupedTaskIds.has(seed.id)) continue;
 
-    const nameA = pickPrimaryDisplayName(tA);
-    if (!nameA) continue;
-    const res = findSemanticDuplicate(nameA, rest, "task");
-    if (res.relation === "same" && res.match) {
-      const tB = res.match;
-      pairedTaskIds.add(tA.id);
-      pairedTaskIds.add(tB.id);
-      pairs.push({
-        pairKey: `task:${[tA.id, tB.id].sort().join(":")}`,
-        kind: "task",
-        keepItem: tA,
-        dropItem: tB,
-      });
+    const group: TTask[] = [seed];
+    groupedTaskIds.add(seed.id);
+
+    for (let j = i + 1; j < openTasks.length; j++) {
+      const candidate = openTasks[j];
+      if (groupedTaskIds.has(candidate.id)) continue;
+      const candidateName = pickPrimaryDisplayName(candidate);
+      if (!candidateName) continue;
+      const res = findSemanticDuplicate(candidateName, group, "task");
+      if (res.relation === "same") {
+        group.push(candidate);
+        groupedTaskIds.add(candidate.id);
+      }
+    }
+
+    if (group.length >= 2) {
+      const winner = group[0];
+      for (let k = 1; k < group.length; k++) {
+        const item = group[k];
+        pairs.push({
+          pairKey: `task:${[winner.id, item.id].sort().join(":")}`,
+          kind: "task",
+          keepItem: winner,
+          dropItem: item,
+        });
+      }
     }
   }
 
   return pairs;
 }
+
 
 

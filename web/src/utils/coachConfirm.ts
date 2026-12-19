@@ -23,6 +23,7 @@ export interface CoachConfirmCopy {
   confirmLabel: string;
   cancelLabel: string;
   danger: boolean;
+  infoOnly?: boolean;
 }
 
 const ARABIC_CHAR_RE = /[\u0600-\u06FF]/;
@@ -153,21 +154,23 @@ export function buildCoachConfirmCopy(params: {
       return {
         message:
           lang === "ar"
-            ? `العادة «${targetName}» موجودة قبل كده.`
+            ? `العادة «${targetName}» موجودة بالفعل.`
             : `The habit “${targetName}” already exists.`,
         confirmLabel: lang === "ar" ? "حسناً" : "OK",
-        cancelLabel: "",
+        cancelLabel: lang === "ar" ? "حسناً" : "OK",
         danger: false,
+        infoOnly: true,
       };
     case "already_exists_task":
       return {
         message:
           lang === "ar"
-            ? `المهمة «${targetName}» موجودة قبل كده.`
+            ? `المهمة «${targetName}» موجودة بالفعل.`
             : `The task “${targetName}” already exists.`,
         confirmLabel: lang === "ar" ? "حسناً" : "OK",
-        cancelLabel: "",
+        cancelLabel: lang === "ar" ? "حسناً" : "OK",
         danger: false,
+        infoOnly: true,
       };
     case "update_task_time":
       return {

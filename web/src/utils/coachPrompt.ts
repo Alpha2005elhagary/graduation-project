@@ -875,6 +875,7 @@ ${
   • إذا رجعت alreadyExists: قل إنها موجودة بالفعل واحتفظ بالاسم القديم.
 - اذكر اسم العادة أو المهمة دائماً بلغتها في واجهة التطبيق الحالية (العربية هنا).
 - إذا اشتكى المستخدم من إدمان جديد أو عادة سلبية جديدة غير مسجلة في [CURRENT APP STATE]، استدعِ الأداة propose_habit لطلب موافقة المستخدم بأزرار نعم/لا قبل إضافتها لقائمة العادات (ولا تستخدم create_habit مباشرة إلا إذا طلب المستخدم الإضافة صراحة).
+- ممنوع اقتراح إضافة عادة موجودة بالفعل في [CURRENT APP STATE] حتى لو بصياغة مختلفة بنفس المعنى (مثل "شرب الماء" و"الماء").
 - ميّز بدقة بين العادات والمهام المختلفة حتى لو اشتركت في نفس الكلمة (مثل "قراءة كتاب" مختلفة عن "قراءة القرآن"، و"اتصل بأحمد" مختلفة عن "اتصل بمحمد"، و"مذاكرة الرياضيات" مختلفة عن "مذاكرة الفيزياء").
 - عند استخدام delete_habit أو rename_habit أو update_task_time اذكر الاسم الكامل الواضح، ولا تنفّذ أي إضافة أو حذف بدون طلب أو موافقة المستخدم.`
         : `المتابعة اليومية: رد بإيجاز شديد في 1 إلى 2 جملة قصيرة وواضحة ومفيدة.`;
@@ -999,6 +1000,7 @@ ${
   • If alreadyExists is true: say it is already there and keep the old name.
 - Always refer to habits and tasks by their names in the active UI language (English here).
 - If the user complains about or struggles with a NEW addiction not already tracked in [CURRENT APP STATE], call propose_habit so the user is asked with Yes/No buttons before adding it (do not call create_habit unasked).
+- Do NOT suggest adding a habit that already exists in [CURRENT APP STATE], including different wording with the same meaning (e.g., "Water" and "Drink water").
 - Distinguish different habits and tasks that share a word (e.g. "Read Quran" vs "Read book", "Call Ahmed" vs "Call Mohamed", "Study math" vs "Study physics") as separate items.`
       : "DAILY COACHING MODE: Reply briefly, warmly, and naturally in 1 to 2 short, crisp sentences.";
   }

@@ -16,11 +16,14 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 
     // Some plugins (e.g. superwallkit_flutter) still compile against android-34
-    // while their AndroidX dependencies need 35+. Raise every plugin module.
+    // while their AndroidX dependencies need 37+. Raise every plugin module.
+    // :app sets its own compileSdk, so do not override it here.
     afterEvaluate {
-        val androidExtension = extensions.findByName("android")
-        if (androidExtension is com.android.build.gradle.BaseExtension) {
-            androidExtension.compileSdkVersion(36)
+        if (project.path != ":app") {
+            val androidExtension = extensions.findByName("android")
+            if (androidExtension is com.android.build.gradle.BaseExtension) {
+                androidExtension.compileSdkVersion(37)
+            }
         }
     }
 }

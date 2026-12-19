@@ -8,20 +8,44 @@ class CoachRepositoryImpl implements CoachRepository {
   final CoachRemoteDataSource _remote;
 
   @override
-  Future<String> sendMessage({
+  Future<Map<String, dynamic>> sendMessage({
     required List<ChatMessage> messages,
     required List<Habit> habits,
+    required List<TaskItem> tasks,
     required String userName,
     required String lang,
     String? profileText,
+    bool allowTools = true,
+    List<Map<String, dynamic>>? toolExchange,
+    String? preferredModel,
   }) =>
       _remote.chat(
         messages: messages,
         habits: habits,
+        tasks: tasks,
         userName: userName,
         lang: lang,
         profileText: profileText,
+        allowTools: allowTools,
+        toolExchange: toolExchange,
+        preferredModel: preferredModel,
       );
+
+  @override
+  Future<Map<String, dynamic>> synthesize({
+    required String text,
+    required String lang,
+    String? voiceId,
+  }) =>
+      _remote.tts(text: text, lang: lang, voiceId: voiceId);
+
+  @override
+  Future<String> transcribe({
+    required String audioBase64,
+    required String mimeType,
+    required String lang,
+  }) =>
+      _remote.transcribe(audioBase64: audioBase64, mimeType: mimeType, lang: lang);
 
   @override
   Future<AIInsight> refreshInsight({

@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Habit, HabitProofRecord, Language } from "../types";
+import { LiveCameraModal } from "./LiveCameraModal";
 import { TRANSLATIONS, formatStreakDays } from "../i18n";
 import {
   clearCachedVerifiedProofForToday,
@@ -68,6 +69,7 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [habitErrors, setHabitErrors] = useState<Record<string, string>>({});
+  const [cameraHabit, setCameraHabit] = useState<Habit | null>(null);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const objectUrlsRef = useRef<Set<string>>(new Set());
 
@@ -296,6 +298,7 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
   };
 
   return (
+    <>
     <section
       aria-label={t.habits.proof.sectionTitle}
       className="space-y-6"
@@ -529,7 +532,7 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => fileInputRefs.current[habit.id]?.click()}
+                        onClick={() => setCameraHabit(habit)}
                         disabled={isAnyBusy}
                         className="min-h-[42px] px-4 py-2 rounded-xl border border-[#14B8A6]/60 bg-teal-50/70 dark:bg-teal-950/30 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-xs sm:text-sm font-bold text-[#0F766E] dark:text-teal-300 inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors"
                       >
@@ -658,7 +661,7 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
                       <button
                         type="button"
                         disabled={isAnyBusy}
-                        onClick={() => fileInputRefs.current[habit.id]?.click()}
+                        onClick={() => setCameraHabit(habit)}
                         className="min-h-[36px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <ImagePlus className="w-3.5 h-3.5 text-[#14B8A6]" />
@@ -685,5 +688,17 @@ export const ProofVerificationPanel: React.FC<ProofVerificationPanelProps> = ({
         )}
       </div>
     </section>
+    <LiveCameraModal
+      open={cameraHabit !== null}
+      lang={lang}
+      title={cameraHabit ? `${t.habits.proof.uploadPhotoLabel} · ${isAr ? cameraHabit.nameAr : cameraHabit.nameEn}` : undefined}
+      onClose={() => setCameraHabit(null)}
+      onCapture={async (file) => {
+        const habit = cameraHabit;
+        if (!habit) return;
+        await handleFileChange(habit, file);
+      }}
+    />
+    </>
   );
 };

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  Download,
   Eye,
   EyeOff,
   Flame,
@@ -35,6 +36,7 @@ import {
   ThemeMode,
 } from "../types";
 import { TRANSLATIONS } from "../i18n";
+import { usePwaInstall } from "../hooks/usePwaInstall";
 import {
   DEFAULT_TIME_FOR_PERIOD,
   inferPeakPeriodFromTime,
@@ -88,6 +90,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onResetData,
 }) => {
   const t = TRANSLATIONS[lang];
+  const { canInstall, install } = usePwaInstall();
   const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
   const [testMutedFeedback, setTestMutedFeedback] = useState(false);
 
@@ -680,6 +683,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
               </button>
             </div>
+
+            {canInstall && (
+              <div className="pt-6">
+                <button
+                  type="button"
+                  onClick={() => void install()}
+                  className="min-h-[44px] w-full px-5 py-2 rounded-2xl border border-teal-200 dark:border-teal-800/70 bg-teal-50/70 dark:bg-teal-950/30 text-[#0F766E] dark:text-teal-300 text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{lang === "ar" ? "تثبيت التطبيق على الجهاز" : "Install app on device"}</span>
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}

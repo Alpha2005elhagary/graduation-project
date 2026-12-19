@@ -43,6 +43,7 @@ import {
   resolveHabitBilingualNamesSync,
 } from "../utils/habitDuplicateModel";
 import { HabitCalendar } from "./HabitCalendar";
+import { LiveCameraModal } from "./LiveCameraModal";
 import {
   HabitDetailsModal,
   HabitMilestonesStrip,
@@ -168,6 +169,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   const [inlineVerifyingHabitId, setInlineVerifyingHabitId] = useState<string | null>(null);
   const [inlineProofErrors, setInlineProofErrors] = useState<Record<string, string>>({});
   const inlineFileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [cameraProofHabit, setCameraProofHabit] = useState<Habit | null>(null);
 
   // Add Habit Modal state
   const [addOpen, setAddOpen] = useState(false);
@@ -772,6 +774,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
   };
 
   return (
+    <>
     <div className="space-y-6 sm:space-y-8 min-w-0 max-w-full">
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1086,7 +1089,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                       inlineVerifyingHabitId !== null ||
                       proofRecord?.status === "verified"
                     }
-                    onClick={() => inlineFileInputRefs.current[habit.id]?.click()}
+                    onClick={() => setCameraProofHabit(habit)}
                     data-testid={`habit-upload-proof-btn-${habit.id}`}
                     aria-label={`${t.habits.proof.uploadInlineBtn} · ${
                       lang === "ar" ? habit.nameAr : habit.nameEn
@@ -1232,7 +1235,7 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => inlineFileInputRefs.current[habit.id]?.click()}
+                            onClick={() => setCameraProofHabit(habit)}
                             className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#182235] border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 inline-flex items-center gap-1 cursor-pointer"
                           >
                             <ImagePlus className="w-3.5 h-3.5" />
@@ -2118,19 +2121,11 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
                         )}
                         <button
                           type="button"
-                          data-testid="keep-both-habit-btn"
-                          onClick={() => {
-                            const cleanedTitle =
-                              cleanHabitDisplayName(newName) ||
-                              sanitizeHabitDisplayTitle(newName) ||
-                              newName.trim();
-                            if (cleanedTitle) {
-                              commitNewHabit(cleanedTitle, true);
-                            }
-                          }}
+                          data-testid="dismiss-duplicate-habit-btn"
+                          onClick={() => setDuplicatePrompt(null)}
                           className="min-h-[34px] px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-white/80 dark:bg-slate-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 text-xs font-bold transition-colors cursor-pointer"
                         >
-                          {lang === "ar" ? "إبقاء الاثنين" : "Keep both"}
+                          {lang === "ar" ? "حسناً" : "OK"}
                         </button>
                       </div>
                     )}
@@ -2251,5 +2246,17 @@ export const HabitsScreen: React.FC<HabitsScreenProps> = ({
         </div>
       )}
     </div>
+    <LiveCameraModal
+      open={cameraProofHabit !== null}
+      lang={lang}
+      title={cameraProofHabit ? `${t.habits.proof.uploadInlineBtn} · ${lang === "ar" ? cameraProofHabit.nameAr : cameraProofHabit.nameEn}` : undefined}
+      onClose={() => setCameraProofHabit(null)}
+      onCapture={async (file) => {
+        const habit = cameraProofHabit;
+        if (!habit) return;
+        await handleInlineProofUpload(habit, file);
+      }}
+    />
+    </>
   );
 };

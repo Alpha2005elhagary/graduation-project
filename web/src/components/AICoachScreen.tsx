@@ -34,6 +34,7 @@ import {
 } from "../types";
 import { TRANSLATIONS } from "../i18n";
 import {
+  AI_MODEL_OPTIONS,
   COACH_VOICES,
   CoachAppStateSummary,
   CoachChatMode,
@@ -43,6 +44,8 @@ import {
   detectReplyLanguage,
   fetchWithTimeout,
   getGroqApiKey,
+  getPreferredAiModel,
+  setPreferredAiModel,
   isGroqTemporarilyUnavailable,
   normalizeCoachVoiceId,
   resolveActiveCoachVoiceId,
@@ -203,6 +206,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
   const [draftCustomNote, setDraftCustomNote] = useState(
     coachProfile.customNote
   );
+  const [draftAiModel, setDraftAiModel] = useState<string>(() => getPreferredAiModel());
   const [previewingVoiceId, setPreviewingVoiceId] =
     useState<CoachVoiceId | null>(null);
 
@@ -305,6 +309,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
     setDraftPersona(coachProfile.persona);
     setDraftVoiceId(normalizeCoachVoiceId(coachProfile.voiceId));
     setDraftCustomNote(coachProfile.customNote);
+    setDraftAiModel(getPreferredAiModel());
   }, [coachProfile, customizerOpen]);
 
   useEffect(() => {
@@ -2246,6 +2251,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
                   })}
                 </div>
               </div>
+
 
               <div>
                 <label

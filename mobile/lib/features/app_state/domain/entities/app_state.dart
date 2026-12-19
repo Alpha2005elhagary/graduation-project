@@ -327,6 +327,7 @@ class AppState {
     this.userLastName = '',
     this.userName = '',
     this.userEmail = '',
+    this.userGender = 'auto',
     this.userAvatar,
     this.userProfileText = '',
     this.habits = const <Habit>[],
@@ -370,6 +371,7 @@ class AppState {
   final String userLastName;
   final String userName;
   final String userEmail;
+  final String userGender;
   final String? userAvatar;
   final String userProfileText;
   final List<Habit> habits;
@@ -416,6 +418,7 @@ class AppState {
     String? userLastName,
     String? userName,
     String? userEmail,
+    String? userGender,
     String? userAvatar,
     bool clearAvatar = false,
     String? userProfileText,
@@ -438,6 +441,7 @@ class AppState {
       userLastName: userLastName ?? this.userLastName,
       userName: userName ?? this.userName,
       userEmail: userEmail ?? this.userEmail,
+      userGender: userGender ?? this.userGender,
       userAvatar: clearAvatar ? null : (userAvatar ?? this.userAvatar),
       userProfileText: userProfileText ?? this.userProfileText,
       habits: habits ?? this.habits,

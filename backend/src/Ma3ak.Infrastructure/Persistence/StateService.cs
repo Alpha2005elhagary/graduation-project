@@ -54,6 +54,7 @@ public sealed class StateService : IStateService
             UserEmail: profile?.Email ?? "",
             UserAvatar: profile?.AvatarUrl,
             UserProfileText: profile?.ProfileText ?? "",
+            UserGender: profile?.UserGender ?? "auto",
             Habits: habits.Select(StateMappers.ToDto).ToList(),
             Tasks: tasks.Select(StateMappers.ToDto).ToList(),
             HabitProofs: proofs.Select(StateMappers.ToDto).ToList(),
@@ -155,6 +156,7 @@ public sealed class StateService : IStateService
         profile.Email = state.UserEmail;
         profile.AvatarUrl = state.UserAvatar;
         profile.ProfileText = state.UserProfileText;
+        profile.UserGender = string.IsNullOrWhiteSpace(state.UserGender) ? "auto" : state.UserGender;
         profile.SnoozedUntilJson = System.Text.Json.JsonSerializer.Serialize(state.SnoozedUntil);
         profile.Language = state.Lang == "ar" ? Ma3ak.Domain.Enums.Language.Ar : Ma3ak.Domain.Enums.Language.En;
         profile.Theme = state.Theme == "dark" ? Ma3ak.Domain.Enums.ThemeMode.Dark : Ma3ak.Domain.Enums.ThemeMode.Light;

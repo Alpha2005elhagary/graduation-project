@@ -33,6 +33,7 @@ class StateMapper {
       userLastName: _str(json['userLastName']),
       userName: _str(json['userName']),
       userEmail: _str(json['userEmail']),
+      userGender: _str(json['userGender'], 'auto'),
       userAvatar: json['userAvatar'] as String?,
       userProfileText: _str(json['userProfileText']),
       habits: ((json['habits'] as List<dynamic>?) ?? <dynamic>[])
@@ -194,6 +195,7 @@ class StateMapper {
       'userLastName': state.userLastName,
       'userName': state.userName,
       'userEmail': state.userEmail,
+      'userGender': state.userGender,
       'userAvatar': state.userAvatar,
       'userProfileText': state.userProfileText,
       'habits': state.habits.map(_habitToJson).toList(growable: false),

@@ -129,4 +129,5 @@ public sealed record PersistedStateDto(
     List<DailyReflectionDto> Reflections,
     List<FocusSessionRecordDto> FocusHistory,
     // When the account was created. The calendar starts its record from this day.
-    string? AccountCreatedAt = null);
+    string? AccountCreatedAt = null,
+    string UserGender = "auto");

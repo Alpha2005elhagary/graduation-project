@@ -80,12 +80,13 @@ class AppStateViewModel extends ChangeNotifier {
     _update(_state.copyWith(userAvatar: avatar, clearAvatar: avatar == null));
   }
 
-  void updateProfile({String? firstName, String? lastName, String? profileText}) {
+  void updateProfile({String? firstName, String? lastName, String? profileText, String? userGender}) {
     _update(_state.copyWith(
       userFirstName: firstName,
       userLastName: lastName,
-      userName: '$firstName $lastName'.trim(),
+      userName: firstName != null || lastName != null ? '${firstName ?? _state.userFirstName} ${lastName ?? _state.userLastName}'.trim() : null,
       userProfileText: profileText,
+      userGender: userGender,
     ));
   }
 

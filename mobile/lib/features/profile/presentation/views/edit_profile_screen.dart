@@ -21,6 +21,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _first;
   late final TextEditingController _last;
   late final TextEditingController _why;
+  String _gender = 'auto';
   bool _picking = false;
 
   @override
@@ -30,6 +31,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _first = TextEditingController(text: stateVm.state.userFirstName);
     _last = TextEditingController(text: stateVm.state.userLastName);
     _why = TextEditingController(text: stateVm.state.userProfileText);
+    _gender = stateVm.state.userGender;
   }
 
   @override
@@ -157,6 +159,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         const SizedBox(height: 6),
                         TextField(controller: _last),
                         const SizedBox(height: 14),
+                        Text(s.t('gender'), style: Theme.of(context).textTheme.labelLarge),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          initialValue: _gender,
+                          items: <DropdownMenuItem<String>>[
+                            DropdownMenuItem<String>(value: 'auto', child: Text(s.t('gender_auto'))),
+                            DropdownMenuItem<String>(value: 'male', child: Text(s.t('gender_male'))),
+                            DropdownMenuItem<String>(value: 'female', child: Text(s.t('gender_female'))),
+                          ],
+                          onChanged: (String? v) => setState(() => _gender = v ?? 'auto'),
+                        ),
+                        const SizedBox(height: 14),
                         Text(s.t('email'), style: Theme.of(context).textTheme.labelLarge),
                         const SizedBox(height: 6),
                         TextFormField(
@@ -178,6 +192,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         firstName: _first.text.trim(),
                         lastName: _last.text.trim(),
                         profileText: _why.text.trim(),
+                        userGender: _gender,
                       );
                       Navigator.of(context).maybePop();
                     },

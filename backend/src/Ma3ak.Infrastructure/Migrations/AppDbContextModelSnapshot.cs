@@ -660,6 +660,11 @@ namespace Ma3ak.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("UserGender")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("user_gender");
+
                     b.HasKey("Id");
 
                     b.ToTable("profiles", (string)null);

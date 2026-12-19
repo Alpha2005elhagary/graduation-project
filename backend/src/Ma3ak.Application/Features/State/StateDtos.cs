@@ -128,6 +128,7 @@ public sealed record PersistedStateDto(
     List<string> JoinedChallengeIds,
     List<DailyReflectionDto> Reflections,
     List<FocusSessionRecordDto> FocusHistory,
+    // Gender preference for coach addressing (auto/male/female).
+    string UserGender = "auto",
     // When the account was created. The calendar starts its record from this day.
-    string? AccountCreatedAt = null,
-    string UserGender = "auto");
+    string? AccountCreatedAt = null);

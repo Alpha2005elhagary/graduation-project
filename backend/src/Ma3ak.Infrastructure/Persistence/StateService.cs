@@ -54,7 +54,7 @@ public sealed class StateService : IStateService
             UserEmail: profile?.Email ?? "",
             UserAvatar: profile?.AvatarUrl,
             UserProfileText: profile?.ProfileText ?? "",
-            UserGender: profile?.UserGender ?? "auto",
+            UserGender: string.IsNullOrWhiteSpace(profile?.UserGender) ? "auto" : profile!.UserGender,
             Habits: habits.Select(StateMappers.ToDto).ToList(),
             Tasks: tasks.Select(StateMappers.ToDto).ToList(),
             HabitProofs: proofs.Select(StateMappers.ToDto).ToList(),

@@ -1,0 +1,57 @@
+name: Build and deploy to MonsterASP.NET
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build_and_deploy:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build web app
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Publish .NET backend
+        run: dotnet publish backend/src/Ma3ak.Web/Ma3ak.Web.csproj -c Release -o ./publish
+
+      - name: Copy web build into wwwroot
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force ./publish/wwwroot/app -ErrorAction SilentlyContinue
+          Copy-Item -Recurse web/dist ./publish/wwwroot/app
+          if (Test-Path web/dist/audio) { Copy-Item -Recurse web/dist/audio ./publish/wwwroot/audio -Force }
+          if (Test-Path web/dist/assets/aistudio) { Copy-Item -Recurse web/dist/assets/aistudio ./publish/wwwroot/assets/aistudio -Force }
+
+      - name: Copy APK into wwwroot
+        shell: pwsh
+        run: |
+          if (Test-Path backend/src/Ma3ak.Web/wwwroot/ma3ak.apk) {
+            Copy-Item backend/src/Ma3ak.Web/wwwroot/ma3ak.apk ./publish/wwwroot/ma3ak.apk -Force
+          }
+
+      - name: Deploy to MonsterASP.NET via WebDeploy
+        uses: rasmusbuchholdt/simply-web-deploy@2.1.0
+        with:
+          website-name: ${{ secrets.WEBSITE_NAME }}
+          server-computer-name: ${{ secrets.SERVER_COMPUTER_NAME }}
+          server-username: ${{ secrets.SERVER_USERNAME }}
+          server-password: ${{ secrets.SERVER_PASSWORD }}
+          source-path: ./publish

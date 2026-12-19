@@ -24,26 +24,39 @@ export const fetchState = async (): Promise<Record<string, unknown> | null> => {
     const res = await withRefresh(() =>
       fetch("/api/state", { headers: { ...authHeader() } })
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.error("[state] fetchState failed:", res.status, await res.text().catch(() => ""));
+      return null;
+    }
     const data = (await res.json()) as Record<string, unknown>;
     return data && typeof data === "object" ? data : null;
-  } catch {
+  } catch (e) {
+    console.error("[state] fetchState error:", e);
     return null;
   }
 };
 
-export const saveState = async (state: Record<string, unknown>): Promise<void> => {
+export const saveState = async (state: Record<string, unknown>): Promise<boolean> => {
   const token = getAuthToken();
-  if (!token) return;
+  if (!token) {
+    console.warn("[state] saveState skipped: no auth token");
+    return false;
+  }
   try {
-    await withRefresh(() =>
+    const res = await withRefresh(() =>
       fetch("/api/state", {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify(state),
       })
     );
-  } catch {
-    // Best-effort sync; local cache remains.
+    if (!res.ok) {
+      console.error("[state] saveState failed:", res.status, await res.text().catch(() => ""));
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("[state] saveState error:", e);
+    return false;
   }
 };

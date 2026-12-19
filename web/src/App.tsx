@@ -404,8 +404,8 @@ function loadInitialState(): PersistedState {
     null
   );
   if (parsed && typeof parsed === "object") {
-      const loadedHabits = (parsed.habits ?? INITIAL_HABITS).map(hydrateBilingualHabit);
-      const loadedTasks = (parsed.tasks ?? INITIAL_TASKS).map((t) => ({
+      const loadedHabits = (parsed.habits ?? []).map(hydrateBilingualHabit);
+      const loadedTasks = (parsed.tasks ?? []).map((t) => ({
         ...t,
         subTasks: Array.isArray(t.subTasks) ? t.subTasks : [],
       }));
@@ -485,8 +485,8 @@ function loadInitialState(): PersistedState {
         habits: loadedHabits,
         tasks: loadedTasks,
         habitProofs: normalizeHabitProofs(loadedHabits, parsed.habitProofs),
-        insight: parsed.insight ?? INITIAL_INSIGHT,
-        messages: parsed.messages ?? INITIAL_MESSAGES,
+        insight: parsed.insight ?? { riskPercent: 0, headlineAr: "", headlineEn: "", recommendationAr: "", recommendationEn: "" },
+        messages: parsed.messages ?? [],
         notificationSettings: loadedNotifSettings,
         bedtimeSettings: {
           ...INITIAL_BEDTIME_SETTINGS,
@@ -495,9 +495,9 @@ function loadInitialState(): PersistedState {
         notifications: parsed.notifications ?? [],
         triggeredKeys: parsed.triggeredKeys ?? [],
         snoozedUntil: parsed.snoozedUntil ?? {},
-        joinedChallengeIds: parsed.joinedChallengeIds ?? ["ch-smoke-free"],
-        reflections: parsed.reflections ?? createInitialReflections(),
-        focusHistory: parsed.focusHistory ?? createInitialFocusHistory(),
+        joinedChallengeIds: parsed.joinedChallengeIds ?? [],
+        reflections: parsed.reflections ?? [],
+        focusHistory: parsed.focusHistory ?? [],
       };
   }
   return {
@@ -514,19 +514,19 @@ function loadInitialState(): PersistedState {
     userProfileText: "",
     coachProfile: DEFAULT_COACH_PROFILE,
     learnedFacts: [],
-    habits: INITIAL_HABITS,
-    tasks: INITIAL_TASKS,
-    habitProofs: createInitialHabitProofs(INITIAL_HABITS),
-    insight: INITIAL_INSIGHT,
-    messages: INITIAL_MESSAGES,
+            habits: [],
+            tasks: [],
+            habitProofs: [],
+            insight: { riskPercent: 0, headlineAr: "", headlineEn: "", recommendationAr: "", recommendationEn: "" },
+            messages: [],
     notificationSettings: INITIAL_NOTIFICATION_SETTINGS,
     bedtimeSettings: INITIAL_BEDTIME_SETTINGS,
     notifications: [],
     triggeredKeys: [],
     snoozedUntil: {},
-    joinedChallengeIds: ["ch-smoke-free"],
-    reflections: createInitialReflections(),
-    focusHistory: createInitialFocusHistory(),
+            joinedChallengeIds: [],
+            reflections: [],
+            focusHistory: [],
   };
 }
 
@@ -815,7 +815,11 @@ export default function App() {
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
         const latest = latestPayloadRef.current;
-        if (latest) void saveRemoteState(latest);
+        if (latest) {
+          void saveRemoteState(latest).then((ok) => {
+            if (!ok) console.warn("[state] background save failed; will retry on next change");
+          });
+        }
       }, 1500);
     }
   }, [

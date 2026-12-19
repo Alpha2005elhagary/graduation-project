@@ -143,23 +143,8 @@ export const HabitCalendar: React.FC<HabitCalendarProps> = ({
               : checkIn.outcome === "relapsed"
               ? "missed"
               : "completed";
-        } else if (diffDays < activeHabit.streakDays) {
-          status = "completed";
-        } else if (diffDays === activeHabit.streakDays && activeHabit.streakDays > 0) {
-          status = "missed";
-        } else if (diffDays <= 65) {
-          const seed = hashSeed(`${activeHabit.id}-${key}`) % 10;
-          if (seed <= 5) {
-            status =
-              activeHabit.type === "quit" && seed === 5
-                ? "overcame"
-                : "completed";
-          } else if (seed === 6 || seed === 7) {
-            status = "missed";
-          } else {
-            status = "empty";
-          }
         }
+        // Days with no check-in remain "empty" — only real data from the DB is shown.
 
         if (diffDays >= 0) {
           pastCount += 1;

@@ -18,6 +18,8 @@ class CoachRemoteDataSource {
     List<Map<String, dynamic>>? toolExchange,
     String? preferredModel,
     DateTime? now,
+    Map<String, dynamic>? coachProfile,
+    List<String>? learnedFacts,
   }) async {
     final DateTime current = now ?? DateTime.now();
     final String time =
@@ -29,6 +31,8 @@ class CoachRemoteDataSource {
       'userName': userName,
       'userProfileText': profileText ?? '',
       'lang': lang,
+      if (coachProfile != null) 'coachProfile': coachProfile,
+      if (learnedFacts != null && learnedFacts.isNotEmpty) 'learnedFacts': learnedFacts,
       'habits': habits.map(_habitPayload).toList(growable: false),
       'tasks': tasks
           .map((TaskItem t) => <String, dynamic>{

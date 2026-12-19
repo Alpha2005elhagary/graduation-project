@@ -16,6 +16,8 @@ class SendCoachMessageUseCase {
     bool allowTools = true,
     List<Map<String, dynamic>>? toolExchange,
     String? preferredModel,
+    Map<String, dynamic>? coachProfile,
+    List<String>? learnedFacts,
   }) =>
       _repository.sendMessage(
         messages: messages,
@@ -27,5 +29,7 @@ class SendCoachMessageUseCase {
         allowTools: allowTools,
         toolExchange: toolExchange,
         preferredModel: preferredModel,
+        coachProfile: coachProfile,
+        learnedFacts: learnedFacts,
       );
 }

@@ -19,6 +19,24 @@ class StateMapper {
   static bool _bool(dynamic value, [bool fallback = false]) =>
       value is bool ? value : fallback;
 
+  static List<String> _stringList(dynamic value) {
+    if (value is String) {
+      try {
+        final dynamic parsed = jsonDecode(value);
+        if (parsed is List) {
+          return parsed.whereType<String>().toList(growable: false);
+        }
+      } catch (_) {
+        // Not JSON — treat as empty.
+      }
+      return const <String>[];
+    }
+    if (value is List) {
+      return value.whereType<String>().toList(growable: false);
+    }
+    return const <String>[];
+  }
+
   static AppState fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic> insightJson =
         (json['insight'] as Map<String, dynamic>?) ?? <String, dynamic>{};
@@ -122,9 +140,7 @@ class StateMapper {
           .toList(growable: false),
       accountCreatedAt: json['accountCreatedAt'] as String?,
       coachProfileJson: json['coachProfileJson'] as String?,
-      learnedFacts: ((json['learnedFactsJson'] as String?) != null)
-          ? (jsonDecode(json['learnedFactsJson'] as String) as List<dynamic>).whereType<String>().toList(growable: false)
-          : const <String>[],
+      learnedFacts: _stringList(json['learnedFactsJson']),
       guideSeen: _bool(json['guideSeen']),
     );
   }

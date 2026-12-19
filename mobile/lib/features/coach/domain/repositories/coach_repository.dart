@@ -12,6 +12,8 @@ abstract class CoachRepository {
     bool allowTools = true,
     List<Map<String, dynamic>>? toolExchange,
     String? preferredModel,
+    Map<String, dynamic>? coachProfile,
+    List<String>? learnedFacts,
   });
 
   Future<Map<String, dynamic>> synthesize({

@@ -320,6 +320,11 @@ class AppStateViewModel extends ChangeNotifier {
 
   void setInsight(AIInsight insight) => _update(_state.copyWith(insight: insight));
 
+  void markGuideSeen() {
+    if (_state.guideSeen) return;
+    _update(_state.copyWith(guideSeen: true));
+  }
+
   // ---------------------------------------------------------- notifications
   void markAllNotificationsRead() {
     _update(_state.copyWith(

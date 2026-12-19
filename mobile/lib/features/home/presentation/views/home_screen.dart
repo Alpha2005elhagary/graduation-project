@@ -16,8 +16,30 @@ import '../../../coach/presentation/viewmodels/coach_view_model.dart';
 
 /// The dashboard: greeting, daily progress ring, the "why" card, the mindful
 /// insight and today's habits.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  bool _guideChecked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_guideChecked) return;
+    _guideChecked = true;
+    final AppStateViewModel stateVm = context.read<AppStateViewModel>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!stateVm.state.guideSeen) {
+        stateVm.markGuideSeen();
+        context.push('/help');
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

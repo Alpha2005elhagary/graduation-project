@@ -18,6 +18,8 @@ class CoachRepositoryImpl implements CoachRepository {
     bool allowTools = true,
     List<Map<String, dynamic>>? toolExchange,
     String? preferredModel,
+    Map<String, dynamic>? coachProfile,
+    List<String>? learnedFacts,
   }) =>
       _remote.chat(
         messages: messages,
@@ -29,6 +31,8 @@ class CoachRepositoryImpl implements CoachRepository {
         allowTools: allowTools,
         toolExchange: toolExchange,
         preferredModel: preferredModel,
+        coachProfile: coachProfile,
+        learnedFacts: learnedFacts,
       );
 
   @override

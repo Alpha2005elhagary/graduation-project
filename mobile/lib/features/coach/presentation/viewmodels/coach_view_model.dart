@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -183,6 +184,8 @@ class CoachViewModel extends ChangeNotifier {
         lang: lang,
         profileText: _state.state.userProfileText,
         preferredModel: _aiModel,
+        coachProfile: _parseCoachProfile(_state.state.coachProfileJson),
+        learnedFacts: _state.state.learnedFacts,
       );
       String reply = (first['reply'] ?? '').toString().trim();
       final List<Map<String, dynamic>> exchange = <Map<String, dynamic>>[];
@@ -214,6 +217,8 @@ class CoachViewModel extends ChangeNotifier {
             allowTools: false,
             toolExchange: exchange,
             preferredModel: _aiModel,
+            coachProfile: _parseCoachProfile(_state.state.coachProfileJson),
+            learnedFacts: _state.state.learnedFacts,
           );
           final String followUpReply = (followUp['reply'] ?? '').toString().trim();
           if (followUpReply.isNotEmpty) reply = followUpReply;
@@ -250,6 +255,18 @@ class CoachViewModel extends ChangeNotifier {
       _sending = false;
       notifyListeners();
     }
+  }
+
+  static Map<String, dynamic>? _parseCoachProfile(String? json) {
+    if (json == null || json.trim().isEmpty) return null;
+    try {
+      final dynamic parsed = jsonDecode(json);
+      if (parsed is Map<String, dynamic>) return parsed;
+      if (parsed is Map) return Map<String, dynamic>.from(parsed);
+    } catch (_) {
+      // Ignore malformed profile JSON.
+    }
+    return null;
   }
 
   Map<String, dynamic> _executeTool(

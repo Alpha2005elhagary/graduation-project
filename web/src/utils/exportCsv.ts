@@ -68,21 +68,7 @@ function resolveDayStatus(
     return "completed";
   }
 
-  if (diffDays < habit.streakDays) {
-    return "completed";
-  }
-  if (diffDays === habit.streakDays && habit.streakDays > 0) {
-    return "missed";
-  }
-  if (diffDays <= 65) {
-    const seed = hashSeed(`${habit.id}-${dateKey}`) % 10;
-    if (seed <= 5) {
-      return habit.type === "quit" && seed === 5 ? "overcame" : "completed";
-    }
-    if (seed === 6 || seed === 7) {
-      return "missed";
-    }
-  }
+  // Only real check-in data is used; days without check-ins are "empty".
   return "empty";
 }
 

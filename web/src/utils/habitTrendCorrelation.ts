@@ -88,9 +88,9 @@ function mapCheckInsByDate(
 
 interface ResolvedHabitDay {
   habit: Habit;
-  mood: number;
-  craving: number;
-  successScore: number; // 0 - 100
+  mood: number | null;
+  craving: number | null;
+  successScore: number | null; // 0 - 100
   isSuccess: boolean;
   isTriggeredOrMissed: boolean;
   hasRealCheckIn: boolean;
@@ -124,57 +124,14 @@ function resolveHabitDay(
     };
   }
 
-  // Deterministic 30-day behavioral curve calibrated to streakDays & habit type
-  const h = hashSeed(`${habit.id}-${dateKey}`);
-  const dayWave = Math.sin((29 - offset) * 0.45 + (h % 5)) * 1.4;
-  const baseMood =
-    reflectionMood !== null
-      ? reflectionMood
-      : Math.max(2, Math.min(9.5, 6.2 + dayWave + ((h % 5) - 2) * 0.55));
-
-  const withinStreak = offset < habit.streakDays;
-  const resetBoundary = offset === habit.streakDays && habit.streakDays > 0;
-
-  let isSuccess = withinStreak;
-  if (!withinStreak && !resetBoundary) {
-    // Higher mood increases likelihood of success; low mood increases trigger/miss probability
-    const threshold = baseMood >= 7.5 ? 8 : baseMood >= 5 ? 6 : 3;
-    isSuccess = (h % 10) < threshold;
-  }
-
-  // When a day is inside an active streak on a low-mood day, reflect realistic resilience
-  const mood = withinStreak
-    ? Math.max(
-        4,
-        Math.min(
-          10,
-          Number(
-            (baseMood + (habit.type === "build" ? 0.6 : 0.2)).toFixed(1)
-          )
-        )
-      )
-    : Number(Math.max(1.5, Math.min(9.5, baseMood - (resetBoundary ? 1.4 : 0.4))).toFixed(1));
-
-  const craving =
-    habit.type === "quit"
-      ? Math.max(1, Math.min(10, Math.round(10.5 - mood + (h % 2))))
-      : Math.max(1, Math.min(8, Math.round(7 - mood * 0.5 + (h % 2))));
-
-  const successScore = isSuccess
-    ? habit.type === "quit" && craving >= 6
-      ? 90
-      : 100
-    : resetBoundary
-    ? 0
-    : 20;
-
+  // No real check-in: return null values. Only real DB data is used.
   return {
     habit,
-    mood,
-    craving,
-    successScore,
-    isSuccess,
-    isTriggeredOrMissed: !isSuccess || (habit.type === "quit" && craving >= 6),
+    mood: null,
+    craving: null,
+    successScore: null,
+    isSuccess: false,
+    isTriggeredOrMissed: false,
     hasRealCheckIn: false,
   };
 }
@@ -278,19 +235,19 @@ export function buildHabitTrendAnalysis(
       return resolveHabitDay(habit, dateKey, offset, dayCheckIns, reflectionMood);
     });
 
-    const avgMood = Number(
-      (
-        resolvedDays.reduce((s, d) => s + d.mood, 0) / resolvedDays.length
-      ).toFixed(1)
-    );
-    const avgSuccess = Math.round(
-      resolvedDays.reduce((s, d) => s + d.successScore, 0) / resolvedDays.length
-    );
-    const avgCraving = Number(
-      (
-        resolvedDays.reduce((s, d) => s + d.craving, 0) / resolvedDays.length
-      ).toFixed(1)
-    );
+    const moodValues = resolvedDays.map((d) => d.mood).filter((v): v is number => v !== null);
+    const successValues = resolvedDays.map((d) => d.successScore).filter((v): v is number => v !== null);
+    const cravingValues = resolvedDays.map((d) => d.craving).filter((v): v is number => v !== null);
+
+    const avgMood = moodValues.length > 0
+      ? Number((moodValues.reduce((s, v) => s + v, 0) / moodValues.length).toFixed(1))
+      : (reflectionMood ?? 6);
+    const avgSuccess = successValues.length > 0
+      ? Math.round(successValues.reduce((s, v) => s + v, 0) / successValues.length)
+      : 0;
+    const avgCraving = cravingValues.length > 0
+      ? Number((cravingValues.reduce((s, v) => s + v, 0) / cravingValues.length).toFixed(1))
+      : 0;
     const completedCount = resolvedDays.filter((d) => d.isSuccess).length;
     const band = classifyMoodBand(avgMood);
 

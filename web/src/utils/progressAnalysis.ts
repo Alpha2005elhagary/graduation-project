@@ -85,15 +85,7 @@ function getHabitDayCompleted(
     };
   }
 
-  if (offsetFromToday < habit.streakDays) {
-    return { completed: true, mood: null, craving: null };
-  }
-
-  if (offsetFromToday > habit.streakDays && offsetFromToday <= 89) {
-    const seed = hashSeed(`${habit.id}-${dateKey}`) % 10;
-    return { completed: seed <= 5, mood: null, craving: null };
-  }
-
+  // Only real check-in data from the DB is shown; no fabricated values.
   return { completed: false, mood: null, craving: null };
 }
 
@@ -160,13 +152,7 @@ function buildDailyTrendPoints(
 
     const fallbackMood =
       reflectionMoodByDate.get(key) ??
-      Math.max(
-        4,
-        Math.min(
-          9.5,
-          Number((5.2 + (consistencyPercent / 100) * 3.6 + (hashSeed(key) % 10) * 0.08).toFixed(1))
-        )
-      );
+      Math.max(4, Math.min(9.5, Number((5.2 + (consistencyPercent / 100) * 3.6).toFixed(1))));
 
     const mood =
       dayMoods.length > 0

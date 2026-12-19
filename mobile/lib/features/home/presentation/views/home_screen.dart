@@ -26,6 +26,40 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _guideChecked = false;
 
+  void _showGuideDialog(BuildContext context) {
+    final AppStrings s = AppStrings.of(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(s.t('quick_guide')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(s.t('quick_guide_sub')),
+              const SizedBox(height: 12),
+              Text('• ${s.t('home_subtitle')}'),
+              const SizedBox(height: 4),
+              Text('• ${s.t('daily_habits')}'),
+              const SizedBox(height: 4),
+              Text('• ${s.t('tasks_title')}'),
+              const SizedBox(height: 4),
+              Text('• ${s.t('coach_title')}'),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.t('show_guide')),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -36,7 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       if (!stateVm.state.guideSeen) {
         stateVm.markGuideSeen();
-        context.push('/help');
+        _showGuideDialog(context);
       }
     });
   }

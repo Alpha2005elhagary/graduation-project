@@ -860,20 +860,65 @@ public sealed class CoachController : ControllerBase
 
     private static string BuildSystemPrompt(ChatRequest request, List<CoachHabit> habits, string name, bool ar)
     {
-        var habitsSummary = habits.Count == 0
-            ? (ar ? "لا توجد عادات مسجلة بعد." : "No habits logged yet.")
-            : string.Join("\n", habits.Select(h =>
-                $"- {h.Name} ({(string.Equals(h.Type, "quit", StringComparison.OrdinalIgnoreCase) ? (ar ? "إقلاع" : "quit") : (ar ? "بناء" : "build"))}): {h.StreakDays ?? 0} " +
-                (ar ? "أيام" : "days") +
-                (h.LastCraving is not null ? (ar ? $"، آخر رغبة: {h.LastCraving}" : $", last craving: {h.LastCraving}") : "") +
-                (h.LastMood is not null ? (ar ? $"، آخر مزاج: {h.LastMood}" : $", last mood: {h.LastMood}") : "")));
-        var profile = string.IsNullOrWhiteSpace(request.UserProfileText)
-            ? (ar ? "لم يكتب المستخدم تفاصيل إضافية بعد." : "No personal reflection provided yet.")
-            : request.UserProfileText!.Trim();
+        // Extract coach profile fields from the synced JSON.
+        string coachName = ar ? "أطلس" : "Atlas";
+    string personaDesc = string.Empty;
+    string customNote = string.Empty;
+    if (request.CoachProfile.HasValue && request.CoachProfile.Value.ValueKind == JsonValueKind.Object)
+    {
+        var cp = request.CoachProfile.Value;
+        if (cp.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String)
+        {
+            var trimmed = n.GetString()?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed)) coachName = trimmed!;
+        }
+        if (cp.TryGetProperty("persona", out var p) && p.ValueKind == JsonValueKind.String)
+        {
+            var persona = p.GetString()?.Trim() ?? string.Empty;
+            personaDesc = persona switch
+            {
+                "strict_sergeant" => ar
+                    ? "أسلوب صارم ومباشر: تحدٍّ وانضباط، بدون مجاملات زائدة."
+                    : "Strict and direct: challenge and discipline, no fluff.",
+                "calm_mentor" => ar
+                    ? "أسلوب هادئ وداعم: توجيه وصبر، نبرة مطمئنة."
+                    : "Calm and supportive: guidance and patience, reassuring tone.",
+                "hype_partner" => ar
+                    ? "أسلوب حماسي ومشجع: طاقة عالية، احتفال بالإنجازات."
+                    : "Hype and encouraging: high energy, celebrate wins.",
+                "funny_best_friend" => ar
+                    ? "أسلوب صديق مقرب: دافئ، witty، طبيعي، يهزر في الوقت المناسب."
+                    : "Close friend: warm, witty, natural, jokes at the right time.",
+                _ => string.Empty,
+            };
+        }
+        if (cp.TryGetProperty("customNote", out var c) && c.ValueKind == JsonValueKind.String)
+        {
+            customNote = c.GetString()?.Trim() ?? string.Empty;
+        }
+    }
 
-        return ar
-            ? $"أنت \"معاك\" (MA3AK)، مدرب ذكي داعم ومتخصص في بناء العادات الإيجابية والتعافي من العادات السلبية.\nاسم المستخدم: {name}.\nما كتبه المستخدم عن نفسه ودوافعه:\n{profile}\n\nملخص عاداته الحالية:\n{habitsSummary}\n\nأسلوبك:\n- تحدث بالعربية الواضحة والدافئة القريبة من المستخدم.\n- كن عملياً ومباشراً: خطوات صغيرة فورية (قاعدة الـ 5 دقائق، تنفس 4-7-8، تغيير المكان).\n- الرد في 2 إلى 4 فقرات قصيرة مشجعة بدون ماركداون معقد."
-            : $"You are MA3AK, an empathetic, practical AI habit and recovery coach.\nUser name: {name}.\nUser's personal reflection and motivation:\n{profile}\n\nCurrent habits summary:\n{habitsSummary}\n\nStyle guidelines:\n- Warm, calm, non-judgmental, and practical.\n- Provide immediate, actionable micro-steps (5-minute delay rule, 4-7-8 breathing, environment shift).\n- Keep replies concise and scannable (2-4 short paragraphs).";
+    var habitsSummary = habits.Count == 0
+        ? (ar ? "لا توجد عادات مسجلة بعد." : "No habits logged yet.")
+        : string.Join("\n", habits.Select(h =>
+            $"- {h.Name} ({(string.Equals(h.Type, "quit", StringComparison.OrdinalIgnoreCase) ? (ar ? "إقلاع" : "quit") : (ar ? "بناء" : "build"))}): {h.StreakDays ?? 0} " +
+            (ar ? "أيام" : "days") +
+            (h.LastCraving is not null ? (ar ? $"، آخر رغبة: {h.LastCraving}" : $", last craving: {h.LastCraving}") : "") +
+            (h.LastMood is not null ? (ar ? $"، آخر مزاج: {h.LastMood}" : $", last mood: {h.LastMood}") : "")));
+    var profile = string.IsNullOrWhiteSpace(request.UserProfileText)
+        ? (ar ? "لم يكتب المستخدم تفاصيل إضافية بعد." : "No personal reflection provided yet.")
+        : request.UserProfileText!.Trim();
+
+    var personaBlock = string.IsNullOrWhiteSpace(personaDesc)
+        ? string.Empty
+        : (ar ? $"\nأسلوب المدرب (persona): {personaDesc}" : $"\nCoach persona: {personaDesc}");
+    var customNoteBlock = string.IsNullOrWhiteSpace(customNote)
+        ? string.Empty
+        : (ar ? $"\nملاحظة أسلوب من المستخدم: \"{customNote}\"" : $"\nUser style note: \"{customNote}\"");
+
+    return ar
+        ? $"أنت \"{coachName}\" (MA3AK)، مدرب ذكي داعم ومتخصص في بناء العادات الإيجابية والتعافي من العادات السلبية.\nاسم المستخدم: {name}.\nما كتبه المستخدم عن نفسه ودوافعه:\n{profile}{personaBlock}{customNoteBlock}\n\nملخص عاداته الحالية:\n{habitsSummary}\n\nأسلوبك:\n- تحدث بالعربية الواضحة والدافئة القريبة من المستخدم.\n- كن عملياً ومباشراً: خطوات صغيرة فورية (قاعدة الـ 5 دقائق، تنفس 4-7-8، تغيير المكان).\n- الرد في 2 إلى 4 فقرات قصيرة مشجعة بدون ماركداون معقد."
+        : $"You are \"{coachName}\" (MA3AK), an empathetic, practical AI habit and recovery coach.\nUser name: {name}.\nUser's personal reflection and motivation:\n{profile}{personaBlock}{customNoteBlock}\n\nCurrent habits summary:\n{habitsSummary}\n\nStyle guidelines:\n- Warm, calm, non-judgmental, and practical.\n- Provide immediate, actionable micro-steps (5-minute delay rule, 4-7-8 breathing, environment shift).\n- Keep replies concise and scannable (2-4 short paragraphs).";
     }
 
     [HttpPost("reflection-summary")]

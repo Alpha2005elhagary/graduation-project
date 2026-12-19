@@ -635,18 +635,18 @@ export default function App() {
         setUserAvatar(remote.userAvatar as string | null);
       if (typeof remote.initialGoalNote === "string") setInitialGoalNote(remote.initialGoalNote as string);
       if (typeof remote.userProfileText === "string") setUserProfileText(remote.userProfileText as string);
-      if (typeof remote.CoachProfileJson === "string") {
+      if (typeof remote.coachProfileJson === "string") {
         try {
-          setCoachProfile(JSON.parse(remote.CoachProfileJson as string) as CoachProfile);
+          setCoachProfile(JSON.parse(remote.coachProfileJson as string) as CoachProfile);
         } catch {
           // keep local profile
         }
       } else if (remote.coachProfile && typeof remote.coachProfile === "object") {
         setCoachProfile(remote.coachProfile as CoachProfile);
       }
-      if (typeof remote.LearnedFactsJson === "string") {
+      if (typeof remote.learnedFactsJson === "string") {
         try {
-          const parsed = JSON.parse(remote.LearnedFactsJson as string);
+          const parsed = JSON.parse(remote.learnedFactsJson as string);
           if (Array.isArray(parsed)) setLearnedFacts(parsed as string[]);
         } catch {
           // keep local facts
@@ -655,7 +655,7 @@ export default function App() {
         setLearnedFacts(remote.learnedFacts as string[]);
       }
       // Guide seen state from backend
-      if (remote.GuideSeen === true) {
+      if (remote.guideSeen === true) {
         safeStorage.setString(GUIDE_SEEN_KEY, "true");
       }
       if (Array.isArray(remote.habits)) setHabits(remote.habits as Habit[]);
@@ -820,9 +820,9 @@ export default function App() {
       joinedChallengeIds,
       reflections,
       focusHistory,
-      GuideSeen: safeStorage.getString(GUIDE_SEEN_KEY, "") === "true",
-      CoachProfileJson: JSON.stringify(coachProfile),
-      LearnedFactsJson: JSON.stringify(learnedFacts),
+      guideSeen: safeStorage.getString(GUIDE_SEEN_KEY, "") === "true",
+      coachProfileJson: JSON.stringify(coachProfile),
+      learnedFactsJson: JSON.stringify(learnedFacts),
     };
     safeStorage.setJSON(STORAGE_KEY, payload);
     saveCoachProfileVoiceSnapshot(coachProfile);

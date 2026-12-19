@@ -121,11 +121,11 @@ class StateMapper {
               ))
           .toList(growable: false),
       accountCreatedAt: json['accountCreatedAt'] as String?,
-      coachProfileJson: json['CoachProfileJson'] as String?,
-      learnedFacts: ((json['LearnedFactsJson'] as String?) != null)
-          ? (jsonDecode(json['LearnedFactsJson'] as String) as List<dynamic>).whereType<String>().toList(growable: false)
+      coachProfileJson: json['coachProfileJson'] as String?,
+      learnedFacts: ((json['learnedFactsJson'] as String?) != null)
+          ? (jsonDecode(json['learnedFactsJson'] as String) as List<dynamic>).whereType<String>().toList(growable: false)
           : const <String>[],
-      guideSeen: _bool(json['GuideSeen']),
+      guideSeen: _bool(json['guideSeen']),
     );
   }
 
@@ -285,9 +285,9 @@ class StateMapper {
               })
           .toList(growable: false),
       'accountCreatedAt': state.accountCreatedAt,
-      'GuideSeen': state.guideSeen,
-      'CoachProfileJson': state.coachProfileJson,
-      'LearnedFactsJson': jsonEncode(state.learnedFacts),
+      'guideSeen': state.guideSeen,
+      'coachProfileJson': state.coachProfileJson,
+      'learnedFactsJson': jsonEncode(state.learnedFacts),
     };
   }
 

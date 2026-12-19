@@ -35,7 +35,6 @@ client_secret_*.json
 .freebuff/
 *.key
 *.pem
-ma3ak.apk
 
 # Large artifacts not needed for deploy
 remix-remix-ma3ak*.zip

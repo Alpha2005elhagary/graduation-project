@@ -66,13 +66,12 @@ class AppStateViewModel extends ChangeNotifier {
 
   /// Seeds the screen name from the signed-in account when the account is new.
   void greet(AuthIdentity identity) {
-    _state = _state.copyWith(
+    _update(_state.copyWith(
       userFirstName: _state.userFirstName.isEmpty ? identity.firstName : _state.userFirstName,
       userLastName: _state.userLastName.isEmpty ? identity.lastName : _state.userLastName,
       userEmail: _state.userEmail.isEmpty ? identity.email : _state.userEmail,
       userName: _state.userName.isEmpty ? identity.displayName : _state.userName,
-    );
-    notifyListeners();
+    ));
   }
 
   // ---------------------------------------------------------------- profile
@@ -467,7 +466,7 @@ class AppStateViewModel extends ChangeNotifier {
   Future<void> _drainSaves() async {
     _saving = true;
     try {
-      while (_dirty) {
+      do {
         _dirty = false;
         final AppState snapshot = _state;
         try {
@@ -480,7 +479,7 @@ class AppStateViewModel extends ChangeNotifier {
           _saveError = error is ApiException ? error.message : 'Could not save your changes.';
           notifyListeners();
         }
-      }
+      } while (_dirty);
     } finally {
       _saving = false;
     }
@@ -488,10 +487,17 @@ class AppStateViewModel extends ChangeNotifier {
 
   /// Waits for the latest in-flight save (used before sign-out and in tests).
   Future<void> flush() async {
-    while (_saving) {
-      await _pendingSave;
+    while (_saving || _dirty) {
+      if (_dirty && !_saving) {
+        _pendingSave = _drainSaves();
+      }
+      if (_pendingSave != null) {
+        await _pendingSave;
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
     }
-    await _pendingSave;
+    if (_pendingSave != null) await _pendingSave;
   }
 
   static int _counter = 0;

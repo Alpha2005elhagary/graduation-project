@@ -11,12 +11,12 @@ import {
   Loader2,
   MailCheck,
   Moon,
-  Sparkles,
   Sun,
 } from "lucide-react";
 import { Language, ThemeMode } from "../types";
 import { TRANSLATIONS } from "../i18n";
 import { Logo } from "./Logo";
+import { startGoogleSignIn } from "../supabaseAuth";
 
 interface AuthScreenProps {
   lang: Language;
@@ -109,6 +109,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     const cleanEmail = email.trim() || "omar@ma3ak.app";
 
+    // Email format validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      setErrorMsg(
+        lang === "ar" ? "يرجى إدخال بريد إلكتروني صحيح." : "Please enter a valid email address."
+      );
+      return;
+    }
+
     if (mode === "signup") {
       const cleanFirst = firstName.trim();
       const cleanLast = lastName.trim();
@@ -176,6 +185,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       } finally {
         setSubmitting(false);
       }
+      return;
+    }
+
+    // Login validation
+    if (!password) {
+      setErrorMsg(
+        lang === "ar" ? "يرجى إدخال كلمة المرور." : "Please enter your password."
+      );
       return;
     }
 
@@ -263,17 +280,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleGuestAccess = () => {
-    resetFeedback();
-    const guestFirst =
-      defaultFirstName.trim() || (lang === "ar" ? "عمر" : "Omar");
-    onAuthenticated(
-      guestFirst,
-      defaultLastName.trim(),
-      email.trim() || defaultEmail || "omar@ma3ak.app"
-    );
   };
 
   const handleRequestOtp = async (e?: React.FormEvent) => {
@@ -832,12 +838,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                 <button
                   type="button"
-                  data-testid="guest-login-btn"
-                  onClick={handleGuestAccess}
-                  className="w-full min-h-[46px] px-4 rounded-2xl border border-teal-200 dark:border-teal-800/70 bg-teal-50/75 dark:bg-teal-950/35 hover:bg-teal-100/80 dark:hover:bg-teal-900/45 text-[#0F766E] dark:text-teal-300 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  data-testid="google-signin-btn"
+                  onClick={startGoogleSignIn}
+                  className="w-full min-h-[46px] px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 shrink-0" />
-                  <span>{t.auth.continueAsGuestBtn}</span>
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+                  </svg>
+                  <span>{lang === "ar" ? "تسجيل الدخول بجوجل" : "Sign in with Google"}</span>
                 </button>
               </div>
             </>

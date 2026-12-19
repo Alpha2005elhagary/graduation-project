@@ -1143,14 +1143,27 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({
           setRecordingSeconds((s) => s + 1);
         }, 1000);
         return;
-      } catch {
-        if (speechRecRef.current) {
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes("NotAllowed") || msg.includes("Permission")) {
+          setErrorMsg(
+            lang === "ar"
+              ? "تم رفض الوصول للميكروفون. اسمح بالوصول من إعدادات المتصفح."
+              : "Microphone access was denied. Allow access in browser settings."
+          );
+        } else if (speechRecRef.current) {
           setIsRecording(true);
           setRecordingSeconds(0);
           recordingTimerRef.current = window.setInterval(() => {
             setRecordingSeconds((s) => s + 1);
           }, 1000);
           return;
+        } else {
+          setErrorMsg(
+            lang === "ar"
+              ? "تعذر تشغيل الميكروفون. جرّب متصفح Chrome."
+              : "Could not start the microphone. Try Chrome browser."
+          );
         }
       }
     } else if (speechRecRef.current) {

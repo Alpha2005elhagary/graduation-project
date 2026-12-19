@@ -684,6 +684,14 @@ export default function App() {
         const oauth = consumeOAuthRedirect();
         if (oauth?.token) {
           sessionStorage.setItem(TOKEN_KEY, oauth.token);
+          if (oauth.profile) {
+            const p = oauth.profile;
+            if (p.firstName) setUserFirstName(p.firstName);
+            if (p.lastName) setUserLastName(p.lastName);
+            if (p.email) setUserEmail(p.email);
+            if (p.avatarUrl) setUserAvatar(p.avatarUrl);
+            setScreen(ScreenId.PROFILING);
+          }
         }
       } catch {
         // ignore

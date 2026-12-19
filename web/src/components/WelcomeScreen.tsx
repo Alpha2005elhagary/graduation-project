@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowLeft, ArrowRight, Globe, Moon, Sun } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Globe, Moon, Sun } from "lucide-react";
 import { Language, ThemeMode } from "../types";
 import { TRANSLATIONS } from "../i18n";
 import { Logo } from "./Logo";
@@ -150,6 +150,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none" />
             )}
           </button>
+
+          <a
+            href="/ma3ak.apk"
+            download
+            className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-[#14B8A6] dark:hover:text-teal-400 transition-colors cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>{lang === "ar" ? "تحميل تطبيق Android" : "Download Android app"}</span>
+          </a>
         </div>
       </main>
 

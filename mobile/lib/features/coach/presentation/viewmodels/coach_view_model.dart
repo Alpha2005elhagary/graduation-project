@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -172,7 +174,9 @@ class CoachViewModel extends ChangeNotifier {
 
     try {
       final Map<String, dynamic> first = await _sendMessage(
-        messages: <ChatMessage>[..._state.state.messages],
+        messages: _state.state.messages.length > 20
+            ? _state.state.messages.sublist(_state.state.messages.length - 20)
+            : <ChatMessage>[..._state.state.messages],
         habits: _state.state.activeHabits,
         tasks: _state.state.tasks,
         userName: _state.state.displayName,
@@ -199,7 +203,9 @@ class CoachViewModel extends ChangeNotifier {
       if (exchange.isNotEmpty) {
         try {
           final Map<String, dynamic> followUp = await _sendMessage(
-            messages: <ChatMessage>[..._state.state.messages],
+            messages: _state.state.messages.length > 20
+                ? _state.state.messages.sublist(_state.state.messages.length - 20)
+                : <ChatMessage>[..._state.state.messages],
             habits: _state.state.activeHabits,
             tasks: _state.state.tasks,
             userName: _state.state.displayName,
@@ -227,10 +233,14 @@ class CoachViewModel extends ChangeNotifier {
         content: replyText,
         timestamp: DateTime.now().toIso8601String(),
       ));
+      // Make sure the conversation is persisted before returning.
+      await _state.flush();
       _sending = false;
       notifyListeners();
       if (_autoSpeak) {
-        await speak(replyText, lang: lang);
+        // Fire-and-forget so the reply shows immediately; TTS plays in the
+        // background instead of blocking the UI.
+        unawaited(speak(replyText, lang: lang));
       }
     } on ApiException catch (e) {
       _error = e.message;

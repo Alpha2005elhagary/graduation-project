@@ -79,8 +79,8 @@ class ApiClient {
       response = await request().timeout(const Duration(seconds: 30));
     } on TimeoutException {
       throw const ApiException('Request timed out.');
-    } catch (_) {
-      throw const ApiException('Could not reach the server.');
+    } catch (e) {
+      throw ApiException('Could not reach the server: $e');
     }
 
     if (response.statusCode == 401 && auth && allowRetry && onUnauthorized != null) {

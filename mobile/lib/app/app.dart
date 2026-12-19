@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import '../core/notifications/local_notifications.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/bedtime_mode.dart';
@@ -33,7 +34,7 @@ class Ma3akApp extends StatefulWidget {
   State<Ma3akApp> createState() => _Ma3akAppState();
 }
 
-class _Ma3akAppState extends State<Ma3akApp> {
+class _Ma3akAppState extends State<Ma3akApp> with WidgetsBindingObserver {
   late final ThemeViewModel _theme;
   late final AppRouter _router;
   Timer? _bedtimeTicker;
@@ -47,10 +48,50 @@ class _Ma3akAppState extends State<Ma3akApp> {
     _bedtimeTicker = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      // Sync notifications when the app is closed/backgrounded so they fire later.
+      final AppStateViewModel stateVm = widget.stateViewModel;
+      final bool arabic =
+          (widget.dependencies.prefs.getString('ma3ak_locale') ?? 'ar') == 'ar';
+      unawaited(LocalNotifications.syncReminders(
+        settings: stateVm.state.notificationSettings,
+        habits: stateVm.state.habits,
+        arabic: arabic,
+      ));
+      unawaited(LocalNotifications.showSmartNotifications(
+        stateVm.state.notifications,
+        arabic: arabic,
+      ));
+    }
+    if (state == AppLifecycleState.resumed) {
+      // Refresh data when the app is reopened.
+      unawaited(widget.stateViewModel.load());
+      // Re-sync notifications on open so smart alerts fire too.
+      final AppStateViewModel stateVm = widget.stateViewModel;
+      final bool arabic =
+          (widget.dependencies.prefs.getString('ma3ak_locale') ?? 'ar') == 'ar';
+      unawaited(LocalNotifications.syncReminders(
+        settings: stateVm.state.notificationSettings,
+        habits: stateVm.state.habits,
+        arabic: arabic,
+      ));
+      unawaited(LocalNotifications.showSmartNotifications(
+        stateVm.state.notifications,
+        arabic: arabic,
+      ));
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _bedtimeTicker?.cancel();
     super.dispose();
   }
@@ -62,43 +103,79 @@ class _Ma3akAppState extends State<Ma3akApp> {
         Provider<AppDependencies>.value(value: widget.dependencies),
         ChangeNotifierProvider<ThemeViewModel>.value(value: _theme),
         ChangeNotifierProvider<AuthViewModel>.value(value: widget.authViewModel),
-        ChangeNotifierProvider<AppStateViewModel>.value(value: widget.stateViewModel),
+        ChangeNotifierProvider<AppStateViewModel>.value(
+            value: widget.stateViewModel),
         ChangeNotifierProvider<CoachViewModel>(
-          create: (BuildContext context) => widget.dependencies.createCoachViewModel(widget.stateViewModel),
+          create: (BuildContext context) =>
+              widget.dependencies.createCoachViewModel(widget.stateViewModel),
         ),
         ChangeNotifierProvider<FocusViewModel>(
-          create: (_) => widget.dependencies.createFocusViewModel(widget.stateViewModel),
+          create: (_) =>
+              widget.dependencies.createFocusViewModel(widget.stateViewModel),
         ),
         ChangeNotifierProvider<AnalyticsViewModel>(
-          create: (_) => widget.dependencies.createAnalyticsViewModel(widget.stateViewModel),
+          create: (_) =>
+              widget.dependencies.createAnalyticsViewModel(widget.stateViewModel),
         ),
       ],
-      child: Consumer<ThemeViewModel>(
-        builder: (BuildContext context, ThemeViewModel theme, _) {
-          final state = context.watch<AppStateViewModel>().state;
-          final bool bedtimeActive = BedtimeMode.isActive(state.bedtimeSettings, _now);
-          final bool warmActive = bedtimeActive && state.bedtimeSettings.warmTintEnabled;
-          final AppThemeMode baseMode = theme.themeMode == AppThemeMode.sleep
-              ? AppThemeMode.light
-              : theme.themeMode;
-          final AppThemeMode effectiveMode = warmActive ? AppThemeMode.sleep : baseMode;
-          return MaterialApp.router(
-            title: 'MA3AK | معاك',
-            debugShowCheckedModeBanner: false,
-            routerConfig: _router.router,
-            locale: theme.locale,
-            supportedLocales: const <Locale>[Locale('ar'), Locale('en')],
-            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            theme: AppTheme.of(effectiveMode),
-            darkTheme: AppTheme.of(baseMode == AppThemeMode.dark && !warmActive ? AppThemeMode.dark : effectiveMode),
-            themeMode: warmActive ? ThemeMode.light : theme.materialThemeMode,
-          );
-        },
+      child: _Ma3akMaterialApp(
+        theme: _theme,
+        router: _router,
+        stateViewModel: widget.stateViewModel,
+        bedtimeTicker: () => _now,
       ),
+    );
+  }
+}
+
+class _Ma3akMaterialApp extends StatelessWidget {
+  const _Ma3akMaterialApp({
+    required this.theme,
+    required this.router,
+    required this.stateViewModel,
+    required this.bedtimeTicker,
+  });
+
+  final ThemeViewModel theme;
+  final AppRouter router;
+  final AppStateViewModel stateViewModel;
+  final DateTime Function() bedtimeTicker;
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer2<ThemeViewModel, AppStateViewModel>(
+      builder: (BuildContext context, ThemeViewModel themeVm,
+          AppStateViewModel stateVm, _) {
+        final DateTime now = bedtimeTicker();
+        final state = stateVm.state;
+        final bool bedtimeActive = BedtimeMode.isActive(state.bedtimeSettings, now);
+        final bool warmActive =
+            bedtimeActive && state.bedtimeSettings.warmTintEnabled;
+        final AppThemeMode baseMode = themeVm.themeMode == AppThemeMode.sleep
+            ? AppThemeMode.light
+            : themeVm.themeMode;
+        final AppThemeMode effectiveMode =
+            warmActive ? AppThemeMode.sleep : baseMode;
+        return MaterialApp.router(
+          key: ValueKey<String>('theme_${themeVm.themeMode.name}_$warmActive'),
+          title: 'MA3AK | معاك',
+          debugShowCheckedModeBanner: false,
+          routerConfig: router.router,
+          locale: themeVm.locale,
+          supportedLocales: const <Locale>[Locale('ar'), Locale('en')],
+          localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: AppTheme.of(effectiveMode),
+          darkTheme: AppTheme.of(
+              baseMode == AppThemeMode.dark && !warmActive
+                  ? AppThemeMode.dark
+                  : effectiveMode),
+          themeMode: warmActive ? ThemeMode.light : themeVm.materialThemeMode,
+        );
+      },
     );
   }
 }

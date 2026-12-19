@@ -163,7 +163,8 @@ class _CoachScreenState extends State<CoachScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      arabic ? 'أصوات المدرب والموديلات' : 'Coach voices & AI models',
+                      arabic ? 'أصوات المدرب' : 'Coach voices',
+                      textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
                       style: Theme.of(ctx).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 4),
@@ -171,6 +172,8 @@ class _CoachScreenState extends State<CoachScreen> {
                       arabic
                           ? 'كل الأصوات تستخدم أصوات Gemini المصرية الجديدة. اضغط استمع للمعاينة.'
                           : 'All voices use the new Egyptian Gemini voices. Tap Preview to listen.',
+                      textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+                      softWrap: true,
                       style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: sc.onSurfaceVariant),
                     ),
                     const SizedBox(height: 12),
@@ -212,12 +215,14 @@ class _CoachScreenState extends State<CoachScreen> {
                                           children: <Widget>[
                                             Text(
                                               arabic ? voice.nameAr : voice.nameEn,
+                                              textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
                                               style: Theme.of(ctx).textTheme.titleSmall,
                                             ),
                                             Text(
                                               voice.gender == 'female'
                                                   ? (arabic ? 'صوت أنثوي' : 'Female voice')
                                                   : (arabic ? 'صوت ذكوري' : 'Male voice'),
+                                              textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
                                               style: Theme.of(ctx).textTheme.bodySmall,
                                             ),
                                           ],
@@ -238,55 +243,7 @@ class _CoachScreenState extends State<CoachScreen> {
                                   ],
                                 ),
                               ),
-                            const SizedBox(height: 12),
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: Text(
-                                arabic ? 'موديل الذكاء الاصطناعي' : 'AI Model',
-                                style: Theme.of(ctx).textTheme.titleMedium,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: Text(
-                                arabic
-                                    ? 'كل الموديلات المتاحة مع تبديل تلقائي لو واحد تعطل.'
-                                    : 'All available models with automatic fallback.',
-                                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: sc.onSurfaceVariant),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            for (final AiModelOption model in kAiModelOptions)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(
-                                  color: model.id == coach.aiModel ? sc.secondaryContainer : sc.surfaceLow,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: model.id == coach.aiModel ? sc.primary : sc.outlineVariant,
-                                  ),
-                                ),
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Icon(
-                                    model.id == coach.aiModel
-                                        ? Icons.check_circle_rounded
-                                        : Icons.radio_button_unchecked_rounded,
-                                    color: model.id == coach.aiModel ? sc.primary : sc.outline,
-                                    size: 20,
-                                  ),
-                                  title: Text(
-                                    arabic ? model.nameAr : model.nameEn,
-                                    style: Theme.of(ctx).textTheme.titleSmall,
-                                  ),
-                                  subtitle: Text(model.provider.toUpperCase()),
-                                  onTap: () async {
-                                    await coach.setAiModel(model.id);
-                                    setSheetState(() {});
-                                  },
-                                ),
-                              ),
+
                           ],
                         ),
                       ),
@@ -317,7 +274,11 @@ class _CoachScreenState extends State<CoachScreen> {
             Ma3akIconBadge(Icons.smart_toy_outlined, background: c.primary, color: c.onPrimary),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(s.t('coach_title'), style: Theme.of(context).textTheme.titleLarge),
+              child: Text(
+                s.t('coach_title'),
+                textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             ),
             IconButton(
               tooltip: arabic ? 'أصوات المدرب' : 'Coach voices',
@@ -330,9 +291,9 @@ class _CoachScreenState extends State<CoachScreen> {
               icon: Icon(Icons.record_voice_over_rounded, color: c.primary),
             ),
             const SizedBox(width: 6),
-            _ModeChip(label: s.t('coach_text'), selected: !_voiceMode, onTap: () => setState(() => _voiceMode = false)),
+            _ModeChip(label: s.t('coach_text'), selected: !_voiceMode, onTap: () => setState(() => _voiceMode = false), arabic: arabic),
             const SizedBox(width: 6),
-            _ModeChip(label: s.t('coach_voice'), selected: _voiceMode, onTap: () => setState(() => _voiceMode = true)),
+            _ModeChip(label: s.t('coach_voice'), selected: _voiceMode, onTap: () => setState(() => _voiceMode = true), arabic: arabic),
             const SizedBox(width: 6),
             IconButton(
               tooltip: s.t('coach_voice'),
@@ -371,6 +332,9 @@ class _CoachScreenState extends State<CoachScreen> {
                 Expanded(
                   child: Text(
                     s.t('coach_linked'),
+                    textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+                    textAlign: arabic ? TextAlign.right : TextAlign.left,
+                    softWrap: true,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c.primary),
                   ),
                 ),
@@ -383,7 +347,11 @@ class _CoachScreenState extends State<CoachScreen> {
                     minimumSize: const Size(0, 32),
                     shape: const StadiumBorder(),
                   ),
-                  child: Text(s.t('clear_chat'), style: Theme.of(context).textTheme.labelSmall),
+                  child: Text(
+                    s.t('clear_chat'),
+                    textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
                 ),
               ],
             ),
@@ -440,7 +408,9 @@ class _CoachScreenState extends State<CoachScreen> {
                         child: Text(
                           s.t('coach_cta'),
                           textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+                          textAlign: arabic ? TextAlign.right : TextAlign.left,
                           softWrap: true,
+                          overflow: TextOverflow.visible,
                           style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onSecondaryContainer, height: 1.5),
                         ),
                       ),
@@ -452,9 +422,9 @@ class _CoachScreenState extends State<CoachScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    _Suggestion(label: s.t('suggest_plan'), onTap: () => _send(s.t('suggest_plan'))),
-                    _Suggestion(label: s.t('suggest_why'), onTap: () => _send(s.t('suggest_why'))),
-                    _Suggestion(label: s.t('suggest_night'), onTap: () => _send(s.t('suggest_night'))),
+                    _Suggestion(label: s.t('suggest_plan'), onTap: () => _send(s.t('suggest_plan')), arabic: arabic),
+                    _Suggestion(label: s.t('suggest_why'), onTap: () => _send(s.t('suggest_why')), arabic: arabic),
+                    _Suggestion(label: s.t('suggest_night'), onTap: () => _send(s.t('suggest_night')), arabic: arabic),
                   ],
                 ),
               ],
@@ -514,7 +484,11 @@ class _CoachScreenState extends State<CoachScreen> {
                       minimumSize: const Size(0, 46),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                     ),
-                    child: Text(s.t('send'), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onPrimary)),
+                    child: Text(
+                      s.t('send'),
+                      textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onPrimary),
+                    ),
                   ),
                 ],
               ),
@@ -554,7 +528,9 @@ class _Bubble extends StatelessWidget {
             Text(
               message.content,
               textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+              textAlign: arabic ? TextAlign.right : TextAlign.left,
               softWrap: true,
+              overflow: TextOverflow.visible,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: user ? c.onPrimary : c.onSurface,
                     height: 1.7,
@@ -579,11 +555,12 @@ class _Bubble extends StatelessWidget {
 }
 
 class _ModeChip extends StatelessWidget {
-  const _ModeChip({required this.label, required this.selected, required this.onTap});
+  const _ModeChip({required this.label, required this.selected, required this.onTap, this.arabic = false});
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool arabic;
 
   @override
   Widget build(BuildContext context) {
@@ -598,17 +575,23 @@ class _ModeChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: selected ? c.primary : c.outlineVariant),
         ),
-        child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+        child: Text(
+          label,
+          textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+          softWrap: true,
+          style: Theme.of(context).textTheme.labelSmall,
+        ),
       ),
     );
   }
 }
 
 class _Suggestion extends StatelessWidget {
-  const _Suggestion({required this.label, required this.onTap});
+  const _Suggestion({required this.label, required this.onTap, this.arabic = false});
 
   final String label;
   final VoidCallback onTap;
+  final bool arabic;
 
   @override
   Widget build(BuildContext context) {
@@ -623,7 +606,12 @@ class _Suggestion extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: c.outlineVariant),
         ),
-        child: Text(label, style: Theme.of(context).textTheme.labelMedium),
+        child: Text(
+          label,
+          textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+          softWrap: true,
+          style: Theme.of(context).textTheme.labelMedium,
+        ),
       ),
     );
   }

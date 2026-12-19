@@ -343,7 +343,7 @@ public sealed class StateService : IStateService
             .ToListAsync(ct);
         var knownIds = new HashSet<Guid>(stored.Select(s => s.Id));
         // Old bubbles may carry a text id, so the saved text is checked too.
-        var knownTexts = new HashSet<string>(stored.Select(s => $"{s.Role}|{s.Content}"));
+        var knownTexts = new HashSet<string>(stored.Select(s => $"{s.Role.ToString().ToLowerInvariant()}|{s.Content}"));
 
         foreach (var m in messages)
         {

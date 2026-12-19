@@ -13,7 +13,6 @@ import {
   EyeOff,
   Flame,
   Globe,
-  KeyRound,
   Loader2,
   Moon,
   Palette,
@@ -360,70 +359,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
           </section>
 
-          {/* API & Keys Status Section */}
-          <section
-            data-testid="settings-api-status-card"
-            className="bg-white dark:bg-[#182235] rounded-2xl border border-slate-200/80 dark:border-[#2A374C] shadow-[0_4px_20px_rgba(15,23,42,0.03)] p-4 sm:p-7 space-y-4 min-w-0"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <KeyRound className="w-5 h-5 text-[#3B82F6] shrink-0" />
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    {t.settings.apiSectionTitle}
-                  </h2>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t.settings.apiSectionDesc}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                data-testid="open-api-keys-modal-btn"
-                onClick={() => {
-                  void refreshApiStatus();
-                  setApiModalOpen(true);
-                }}
-                className="min-h-[44px] sm:min-h-[42px] px-5 py-2 rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/75 dark:bg-blue-950/30 text-[#2563EB] dark:text-blue-300 text-sm font-semibold inline-flex items-center gap-2 hover:bg-blue-100/80 dark:hover:bg-blue-900/40 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
-              >
-                <Activity className="w-4 h-4" />
-                <span>{t.settings.openApiModalBtn}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div className="rounded-xl border border-slate-200/80 dark:border-[#2A374C] bg-[#F8FAFC] dark:bg-[#111A2B]/65 px-4 py-3 flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
-                  {t.settings.geminiVisionTitle}
-                </span>
-                <span
-                  className={`font-semibold whitespace-nowrap ${
-                    apiStatus.gemini === "missing"
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-[#0F766E] dark:text-teal-300"
-                  }`}
-                >
-                  {formatKeyStatusText(apiStatus.gemini)}
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-slate-200/80 dark:border-[#2A374C] bg-[#F8FAFC] dark:bg-[#111A2B]/65 px-4 py-3 flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
-                  {t.settings.groqCoachTitle}
-                </span>
-                <span
-                  className={`font-semibold whitespace-nowrap ${
-                    apiStatus.groq === "missing"
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-[#0F766E] dark:text-teal-300"
-                  }`}
-                >
-                  {formatKeyStatusText(apiStatus.groq)}
-                </span>
-              </div>
-            </div>
-          </section>
 
           {/* Quick Feature Guide Replay */}
           {onReplayGuide && (

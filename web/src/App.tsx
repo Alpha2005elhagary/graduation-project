@@ -635,9 +635,29 @@ export default function App() {
         setUserAvatar(remote.userAvatar as string | null);
       if (typeof remote.initialGoalNote === "string") setInitialGoalNote(remote.initialGoalNote as string);
       if (typeof remote.userProfileText === "string") setUserProfileText(remote.userProfileText as string);
-      if (remote.coachProfile && typeof remote.coachProfile === "object")
+      if (typeof remote.CoachProfileJson === "string") {
+        try {
+          setCoachProfile(JSON.parse(remote.CoachProfileJson as string) as CoachProfile);
+        } catch {
+          // keep local profile
+        }
+      } else if (remote.coachProfile && typeof remote.coachProfile === "object") {
         setCoachProfile(remote.coachProfile as CoachProfile);
-      if (Array.isArray(remote.learnedFacts)) setLearnedFacts(remote.learnedFacts as string[]);
+      }
+      if (typeof remote.LearnedFactsJson === "string") {
+        try {
+          const parsed = JSON.parse(remote.LearnedFactsJson as string);
+          if (Array.isArray(parsed)) setLearnedFacts(parsed as string[]);
+        } catch {
+          // keep local facts
+        }
+      } else if (Array.isArray(remote.learnedFacts)) {
+        setLearnedFacts(remote.learnedFacts as string[]);
+      }
+      // Guide seen state from backend
+      if (remote.GuideSeen === true) {
+        safeStorage.setString(GUIDE_SEEN_KEY, "true");
+      }
       if (Array.isArray(remote.habits)) setHabits(remote.habits as Habit[]);
       if (Array.isArray(remote.tasks)) setTasks(remote.tasks as TaskItem[]);
       if (Array.isArray(remote.habitProofs)) setHabitProofs(remote.habitProofs as HabitProofRecord[]);
@@ -773,7 +793,7 @@ export default function App() {
 
   // Persist app state
   useEffect(() => {
-    const payload: PersistedState = {
+    const payload: Record<string, unknown> = {
       screen,
       lang,
       theme,
@@ -800,6 +820,9 @@ export default function App() {
       joinedChallengeIds,
       reflections,
       focusHistory,
+      GuideSeen: safeStorage.getString(GUIDE_SEEN_KEY, "") === "true",
+      CoachProfileJson: JSON.stringify(coachProfile),
+      LearnedFactsJson: JSON.stringify(learnedFacts),
     };
     safeStorage.setJSON(STORAGE_KEY, payload);
     saveCoachProfileVoiceSnapshot(coachProfile);

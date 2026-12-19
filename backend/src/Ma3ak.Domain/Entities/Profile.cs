@@ -29,6 +29,8 @@ public sealed class Profile
     public string ProfileText { get; set; } = string.Empty;
     public string UserGender { get; set; } = "auto";
     public string? SnoozedUntilJson { get; set; }
+    public string? CoachProfileJson { get; set; }
+    public string? LearnedFactsJson { get; set; }
     public Language Language { get; set; } = Language.Ar;
     public ThemeMode Theme { get; set; } = ThemeMode.Light;
     public bool GuideSeen { get; set; }

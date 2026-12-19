@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../domain/entities/app_state.dart';
 
 /// Converts the `/api/state` JSON document to and from the domain entities.
@@ -119,6 +121,11 @@ class StateMapper {
               ))
           .toList(growable: false),
       accountCreatedAt: json['accountCreatedAt'] as String?,
+      coachProfileJson: json['CoachProfileJson'] as String?,
+      learnedFacts: ((json['LearnedFactsJson'] as String?) != null)
+          ? (jsonDecode(json['LearnedFactsJson'] as String) as List<dynamic>).whereType<String>().toList(growable: false)
+          : const <String>[],
+      guideSeen: _bool(json['GuideSeen']),
     );
   }
 
@@ -278,6 +285,9 @@ class StateMapper {
               })
           .toList(growable: false),
       'accountCreatedAt': state.accountCreatedAt,
+      'GuideSeen': state.guideSeen,
+      'CoachProfileJson': state.coachProfileJson,
+      'LearnedFactsJson': jsonEncode(state.learnedFacts),
     };
   }
 

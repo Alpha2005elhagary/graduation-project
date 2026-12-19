@@ -362,6 +362,9 @@ class AppState {
     this.reflections = const <DailyReflection>[],
     this.focusHistory = const <FocusSessionRecord>[],
     this.accountCreatedAt,
+    this.coachProfileJson,
+    this.learnedFacts = const <String>[],
+    this.guideSeen = false,
   });
 
   final String screen;
@@ -388,6 +391,9 @@ class AppState {
   final List<DailyReflection> reflections;
   final List<FocusSessionRecord> focusHistory;
   final String? accountCreatedAt;
+  final String? coachProfileJson;
+  final List<String> learnedFacts;
+  final bool guideSeen;
 
   List<Habit> get activeHabits =>
       habits.where((Habit h) => !h.archived).toList(growable: false);
@@ -432,6 +438,9 @@ class AppState {
     List<FocusSessionRecord>? focusHistory,
     NotificationSettings? notificationSettings,
     BedtimeSettings? bedtimeSettings,
+    String? coachProfileJson,
+    List<String>? learnedFacts,
+    bool? guideSeen,
   }) {
     return AppState(
       screen: screen,
@@ -458,6 +467,9 @@ class AppState {
       reflections: reflections ?? this.reflections,
       focusHistory: focusHistory ?? this.focusHistory,
       accountCreatedAt: accountCreatedAt,
+      coachProfileJson: coachProfileJson ?? this.coachProfileJson,
+      learnedFacts: learnedFacts ?? this.learnedFacts,
+      guideSeen: guideSeen ?? this.guideSeen,
     );
   }
 }

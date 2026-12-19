@@ -615,6 +615,10 @@ namespace Ma3ak.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("avatar_url");
 
+                    b.Property<string>("CoachProfileJson")
+                        .HasColumnType("text")
+                        .HasColumnName("coach_profile_json");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -641,6 +645,10 @@ namespace Ma3ak.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("last_name");
+
+                    b.Property<string>("LearnedFactsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("learned_facts_json");
 
                     b.Property<string>("ProfileText")
                         .IsRequired()

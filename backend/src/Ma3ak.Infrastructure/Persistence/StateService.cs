@@ -68,7 +68,10 @@ public sealed class StateService : IStateService
             JoinedChallengeIds: joined,
             Reflections: reflections.Select(StateMappers.ToDto).ToList(),
             FocusHistory: focus.Select(StateMappers.ToDto).ToList(),
-            AccountCreatedAt: profile?.CreatedAt.ToString("O"));
+            AccountCreatedAt: profile?.CreatedAt.ToString("O"),
+            GuideSeen: profile?.GuideSeen ?? false,
+            CoachProfileJson: profile?.CoachProfileJson,
+            LearnedFactsJson: profile?.LearnedFactsJson);
     }
 
     public async Task SaveStateAsync(Guid userId, PersistedStateDto state, CancellationToken ct = default)
@@ -158,6 +161,9 @@ public sealed class StateService : IStateService
         profile.ProfileText = state.UserProfileText;
         profile.UserGender = string.IsNullOrWhiteSpace(state.UserGender) ? "auto" : state.UserGender;
         profile.SnoozedUntilJson = System.Text.Json.JsonSerializer.Serialize(state.SnoozedUntil);
+        profile.GuideSeen = state.GuideSeen;
+        profile.CoachProfileJson = state.CoachProfileJson;
+        profile.LearnedFactsJson = state.LearnedFactsJson;
         profile.Language = state.Lang == "ar" ? Ma3ak.Domain.Enums.Language.Ar : Ma3ak.Domain.Enums.Language.En;
         profile.Theme = state.Theme == "dark" ? Ma3ak.Domain.Enums.ThemeMode.Dark : Ma3ak.Domain.Enums.ThemeMode.Light;
         profile.UpdatedAt = _clock.UtcNow;

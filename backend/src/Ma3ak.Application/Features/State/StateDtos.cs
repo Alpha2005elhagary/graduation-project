@@ -131,4 +131,10 @@ public sealed record PersistedStateDto(
     // Gender preference for coach addressing (auto/male/female).
     string UserGender = "auto",
     // When the account was created. The calendar starts its record from this day.
-    string? AccountCreatedAt = null);
+    string? AccountCreatedAt = null,
+    // Whether the user has seen the first-time guide.
+    bool GuideSeen = false,
+    // AI coach profile stored as JSON (web-only field, now synced).
+    string? CoachProfileJson = null,
+    // AI coach learned facts stored as JSON array (web-only field, now synced).
+    string? LearnedFactsJson = null);

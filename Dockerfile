@@ -1,4 +1,4 @@
-# MA3AK — web app + API in one container (used by Render/Railway/Fly).
+# MA3AK — web app + API in one container (used by Docker hosts).
 
 # 1) React app
 FROM oven/bun:1 AS web

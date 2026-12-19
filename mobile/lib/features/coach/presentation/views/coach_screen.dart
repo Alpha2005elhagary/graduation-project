@@ -269,56 +269,76 @@ class _CoachScreenState extends State<CoachScreen> {
     return TabPage(
       header: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Ma3akIconBadge(Icons.smart_toy_outlined, background: c.primary, color: c.onPrimary),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                s.t('coach_title'),
-                textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+            Row(
+              children: <Widget>[
+                Ma3akIconBadge(Icons.smart_toy_outlined, background: c.primary, color: c.onPrimary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    s.t('coach_title'),
+                    textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+                    textAlign: arabic ? TextAlign.right : TextAlign.left,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: arabic ? 'أصوات المدرب' : 'Coach voices',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _showVoicePicker(context, arabic),
+                  style: IconButton.styleFrom(
+                    backgroundColor: c.surfaceLowest,
+                    side: BorderSide(color: c.outlineVariant),
+                    shape: const CircleBorder(),
+                    padding: const EdgeInsets.all(8),
+                  ),
+                  icon: Icon(Icons.record_voice_over_rounded, color: c.primary, size: 20),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => context.read<CoachViewModel>().toggleAutoSpeak(),
+                  style: IconButton.styleFrom(
+                    backgroundColor: c.surfaceLowest,
+                    side: BorderSide(color: c.outlineVariant),
+                    shape: const CircleBorder(),
+                    padding: const EdgeInsets.all(8),
+                  ),
+                  icon: Icon(
+                    coach.autoSpeak
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_rounded,
+                    color: coach.autoSpeak ? c.primary : c.onSurfaceVariant,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => context.push('/notifications'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: c.surfaceLowest,
+                    side: BorderSide(color: c.outlineVariant),
+                    shape: const CircleBorder(),
+                    padding: const EdgeInsets.all(8),
+                  ),
+                  icon: const Icon(Icons.notifications_none_rounded, size: 20),
+                ),
+              ],
             ),
-            IconButton(
-              tooltip: arabic ? 'أصوات المدرب' : 'Coach voices',
-              onPressed: () => _showVoicePicker(context, arabic),
-              style: IconButton.styleFrom(
-                backgroundColor: c.surfaceLowest,
-                side: BorderSide(color: c.outlineVariant),
-                shape: const CircleBorder(),
-              ),
-              icon: Icon(Icons.record_voice_over_rounded, color: c.primary),
-            ),
-            const SizedBox(width: 6),
-            _ModeChip(label: s.t('coach_text'), selected: !_voiceMode, onTap: () => setState(() => _voiceMode = false), arabic: arabic),
-            const SizedBox(width: 6),
-            _ModeChip(label: s.t('coach_voice'), selected: _voiceMode, onTap: () => setState(() => _voiceMode = true), arabic: arabic),
-            const SizedBox(width: 6),
-            IconButton(
-              tooltip: s.t('coach_voice'),
-              onPressed: () => context.read<CoachViewModel>().toggleAutoSpeak(),
-              style: IconButton.styleFrom(
-                backgroundColor: c.surfaceLowest,
-                side: BorderSide(color: c.outlineVariant),
-                shape: const CircleBorder(),
-              ),
-              icon: Icon(
-                coach.autoSpeak
-                    ? Icons.volume_up_rounded
-                    : Icons.volume_off_rounded,
-                color: coach.autoSpeak ? c.primary : c.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(width: 6),
-            IconButton(
-              onPressed: () => context.push('/notifications'),
-              style: IconButton.styleFrom(
-                backgroundColor: c.surfaceLowest,
-                side: BorderSide(color: c.outlineVariant),
-                shape: const CircleBorder(),
-              ),
-              icon: const Icon(Icons.notifications_none_rounded),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                _ModeChip(label: s.t('coach_text'), selected: !_voiceMode, onTap: () => setState(() => _voiceMode = false), arabic: arabic),
+                const SizedBox(width: 6),
+                _ModeChip(label: s.t('coach_voice'), selected: _voiceMode, onTap: () => setState(() => _voiceMode = true), arabic: arabic),
+              ],
             ),
           ],
         ),
@@ -578,7 +598,9 @@ class _ModeChip extends StatelessWidget {
         child: Text(
           label,
           textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
-          softWrap: true,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
           style: Theme.of(context).textTheme.labelSmall,
         ),
       ),

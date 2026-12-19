@@ -13,6 +13,7 @@ import '../../../../core/widgets/app_widgets.dart';
 import '../../../app_state/domain/entities/app_state.dart';
 import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
 import '../../../coach/presentation/viewmodels/coach_view_model.dart';
+import 'first_time_guide_dialog.dart';
 
 /// The dashboard: greeting, daily progress ring, the "why" card, the mindful
 /// insight and today's habits.
@@ -27,37 +28,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _guideChecked = false;
 
   void _showGuideDialog(BuildContext context) {
-    final AppStrings s = AppStrings.of(context);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text(s.t('quick_guide')),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(s.t('quick_guide_sub')),
-              const SizedBox(height: 12),
-              Text('• ${s.t('home_subtitle')}'),
-              const SizedBox(height: 4),
-              Text('• ${s.t('daily_habits')}'),
-              const SizedBox(height: 4),
-              Text('• ${s.t('tasks_title')}'),
-              const SizedBox(height: 4),
-              Text('• ${s.t('coach_title')}'),
-            ],
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(s.t('show_guide')),
-          ),
-        ],
-      ),
-    );
+    FirstTimeGuideDialog.show(context);
   }
 
   @override

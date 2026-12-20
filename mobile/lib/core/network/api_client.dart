@@ -49,7 +49,7 @@ class ApiClient {
   Future<dynamic> get(String path, {bool auth = true}) =>
       _send(() async => _client.get(_uri(path), headers: await _headers(auth: auth)), auth: auth, allowRetry: true);
 
-  Future<dynamic> post(String path, {Object? body, bool auth = true}) => _send(
+  Future<dynamic> post(String path, {Object? body, bool auth = true, Duration? timeout}) => _send(
         () async => _client.post(
           _uri(path),
           headers: await _headers(auth: auth),
@@ -57,6 +57,7 @@ class ApiClient {
         ),
         auth: auth,
         allowRetry: true,
+        timeout: timeout,
       );
 
   Future<dynamic> put(String path, {Object? body, bool auth = true}) => _send(
@@ -73,10 +74,12 @@ class ApiClient {
     Future<http.Response> Function() request, {
     required bool auth,
     required bool allowRetry,
+    Duration? timeout,
   }) async {
+    final Duration limit = timeout ?? const Duration(seconds: 30);
     http.Response response;
     try {
-      response = await request().timeout(const Duration(seconds: 30));
+      response = await request().timeout(limit);
     } on TimeoutException {
       throw const ApiException('Request timed out.');
     } catch (e) {
@@ -86,7 +89,7 @@ class ApiClient {
     if (response.statusCode == 401 && auth && allowRetry && onUnauthorized != null) {
       final String? fresh = await onUnauthorized!.call();
       if (fresh != null && fresh.isNotEmpty) {
-        response = await request().timeout(const Duration(seconds: 30));
+        response = await request().timeout(limit);
       }
     }
 

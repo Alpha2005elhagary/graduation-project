@@ -58,11 +58,15 @@ class CoachRemoteDataSource {
     required String lang,
     String? voiceId,
   }) async {
-    final dynamic json = await _api.post('/api/coach/tts', body: <String, dynamic>{
-      'text': text,
-      'lang': lang,
-      if (voiceId != null && voiceId.isNotEmpty) 'voiceId': voiceId,
-    });
+    final dynamic json = await _api.post(
+      '/api/coach/tts',
+      timeout: const Duration(seconds: 45),
+      body: <String, dynamic>{
+        'text': text,
+        'lang': lang,
+        if (voiceId != null && voiceId.isNotEmpty) 'voiceId': voiceId,
+      },
+    );
     return json is Map<String, dynamic> ? json : <String, dynamic>{};
   }
 

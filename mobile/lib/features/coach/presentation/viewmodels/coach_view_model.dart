@@ -54,6 +54,7 @@ class CoachViewModel extends ChangeNotifier {
   bool _autoSpeak = true;
   bool _speaking = false;
   bool _transcribing = false;
+  int _speakSession = 0;
   String _voiceId = kCoachVoices.first.id;
   String _aiModel = kAiModelOptions.first.id;
   String? _error;
@@ -87,6 +88,7 @@ class CoachViewModel extends ChangeNotifier {
   void toggleAutoSpeak() {
     _autoSpeak = !_autoSpeak;
     if (!_autoSpeak) {
+      _speakSession++;
       _speaking = false;
       CoachSpeech.stop();
     }
@@ -94,32 +96,85 @@ class CoachViewModel extends ChangeNotifier {
   }
 
   /// Synthesizes the reply on the server with the selected voice and plays it aloud.
+  ///
+  /// The text is split into short fragments. The next fragment is synthesized
+  /// while the current one plays, so the first sound starts quickly.
   Future<void> speak(String text, {required String lang, String? voiceId}) async {
     final String content = text.trim();
     if (content.isEmpty) return;
+    final int session = ++_speakSession;
     _speaking = true;
     notifyListeners();
+    unawaited(CoachSpeech.stop());
     try {
-      final Map<String, dynamic> data = await _speakReply(
-        text: content,
-        lang: lang,
-        voiceId: voiceId ?? _voiceId,
-      );
-      final String audio = (data['audioBase64'] ?? '').toString();
-      final String mime = (data['mimeType'] ?? 'audio/mpeg').toString();
-      if (audio.isNotEmpty) {
-        await CoachSpeech.speakBase64(audio, mimeType: mime);
-      } else {
-        _error = (data['error'] ?? '').toString().isEmpty
-            ? null
-            : (data['error'] ?? '').toString();
+      final List<String> parts = _splitForSpeech(content);
+      final String id = voiceId ?? _voiceId;
+
+      Future<Map<String, dynamic>> synth(String part) => _speakReply(
+            text: part,
+            lang: lang,
+            voiceId: id,
+          );
+
+      Future<Map<String, dynamic>>? next;
+      for (int i = 0; i < parts.length; i++) {
+        if (session != _speakSession) return;
+        final Map<String, dynamic> data = await (next ?? synth(parts[i]));
+        next = null;
+        if (session != _speakSession) return;
+        // Warm up the next fragment while this one is being played.
+        if (i + 1 < parts.length) {
+          next = synth(parts[i + 1]);
+        }
+        final String audio = (data['audioBase64'] ?? '').toString();
+        final String mime = (data['mimeType'] ?? 'audio/mpeg').toString();
+        if (audio.isNotEmpty) {
+          if (session != _speakSession) return;
+          await CoachSpeech.playAndWait(audio, mimeType: mime);
+        } else {
+          _error = (data['error'] ?? '').toString().isEmpty
+              ? null
+              : (data['error'] ?? '').toString();
+        }
       }
     } catch (_) {
       // Speech is optional; never surface an error for it.
     } finally {
-      _speaking = false;
-      notifyListeners();
+      if (session == _speakSession) {
+        _speaking = false;
+        notifyListeners();
+      }
     }
+  }
+
+  /// Splits a reply into short sentence fragments for fast speech playback.
+  static List<String> _splitForSpeech(String text) {
+    final List<String> sentences = <String>[];
+    for (final String line in text.split(RegExp(r'\n+'))) {
+      final String trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      for (final RegExpMatch m in RegExp(r'[^.!?؟…:؛]+[.!?؟…:؛]*').allMatches(trimmed)) {
+        final String sentence = m.group(0)?.trim() ?? '';
+        if (sentence.isNotEmpty) sentences.add(sentence);
+      }
+    }
+    if (sentences.isEmpty) return <String>[text];
+    final List<String> chunks = <String>[];
+    StringBuffer current = StringBuffer();
+    for (final String sentence in sentences) {
+      if (current.isNotEmpty && current.length + 1 + sentence.length > 180) {
+        chunks.add(current.toString().trim());
+        current = StringBuffer();
+      }
+      if (current.isNotEmpty) current.write(' ');
+      current.write(sentence);
+      if (current.length >= 60) {
+        chunks.add(current.toString().trim());
+        current = StringBuffer();
+      }
+    }
+    if (current.isNotEmpty) chunks.add(current.toString().trim());
+    return chunks.isEmpty ? <String>[text] : chunks;
   }
 
   /// Sends recorded audio to `/api/coach/transcribe` and returns the transcript.
@@ -238,15 +293,13 @@ class CoachViewModel extends ChangeNotifier {
         content: replyText,
         timestamp: DateTime.now().toIso8601String(),
       ));
-      // Make sure the conversation is persisted before returning.
-      await _state.flush();
       _sending = false;
       notifyListeners();
+      // Start speech right away; persist the conversation in parallel.
       if (_autoSpeak) {
-        // Fire-and-forget so the reply shows immediately; TTS plays in the
-        // background instead of blocking the UI.
         unawaited(speak(replyText, lang: lang));
       }
+      await _state.flush();
     } on ApiException catch (e) {
       _error = e.message;
     } catch (_) {

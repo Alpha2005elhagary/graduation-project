@@ -12,6 +12,7 @@ import '../../../../core/widgets/app_widgets.dart';
 import '../../../app_state/domain/entities/app_state.dart';
 import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
+import '../../../home/presentation/views/first_time_guide_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -132,7 +133,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   OutlinedButton(
-                    onPressed: () => context.push('/help'),
+                    onPressed: () => FirstTimeGuideDialog.show(context),
                     style: OutlinedButton.styleFrom(
                       backgroundColor: c.secondaryContainer,
                       foregroundColor: c.onSecondaryContainer,

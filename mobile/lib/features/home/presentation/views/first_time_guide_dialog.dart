@@ -58,6 +58,15 @@ class _FirstTimeGuideDialogState extends State<FirstTimeGuideDialog> {
 
   bool get _isLast => _step >= _steps.length - 1;
 
+  /// Closes the dialog after the current tap has fully finished, so the same
+  /// tap can never reach the screen underneath (for example the settings tile
+  /// that sits behind the dialog buttons).
+  void _close() {
+    Future<void>.delayed(const Duration(milliseconds: 180), () {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppStrings s = AppStrings.of(context);
@@ -65,92 +74,114 @@ class _FirstTimeGuideDialogState extends State<FirstTimeGuideDialog> {
     final bool arabic = context.watch<ThemeViewModel>().isArabic;
     final _GuideStep current = _steps[_step];
 
-    return AlertDialog(
+    return Dialog(
       backgroundColor: c.surfaceLowest,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      titlePadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      title: Row(
-        children: <Widget>[
-          Icon(Icons.auto_awesome_rounded, color: c.primary, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              s.t('quick_guide'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          Text(
-            '${_step + 1} / ${_steps.length}',
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onSurfaceVariant),
-          ),
-        ],
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: c.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Icon(current.icon, size: 32, color: c.primary),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            arabic ? current.titleAr : current.titleEn,
-            style: Theme.of(context).textTheme.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            arabic ? current.descAr : current.descEn,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: c.onSurfaceVariant),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List<Widget>.generate(_steps.length, (int i) {
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: i == _step ? 24 : 8,
-                height: 8,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(Icons.auto_awesome_rounded, color: c.primary, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.t('quick_guide'),
+                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${_step + 1} / ${_steps.length}',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: c.onSurfaceVariant,
+                        ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Container(
+                width: 64,
+                height: 64,
                 decoration: BoxDecoration(
-                  color: i == _step ? c.primary : c.outlineVariant,
-                  borderRadius: BorderRadius.circular(4),
+                  color: c.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-              );
-            }),
+                child: Icon(current.icon, size: 32, color: c.primary),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                arabic ? current.titleAr : current.titleEn,
+                style: Theme.of(context).textTheme.titleLarge,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                arabic ? current.descAr : current.descEn,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: c.onSurfaceVariant,
+                    ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  for (int i = 0; i < _steps.length; i++)
+                    Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: i == _step ? 24 : 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: i == _step ? c.primary : c.outlineVariant,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: <Widget>[
+                  TextButton(
+                    onPressed: _close,
+                    child: Text(s.t('skip')),
+                  ),
+                  const Spacer(),
+                  if (_step > 0) ...<Widget>[
+                    OutlinedButton(
+                      onPressed: () => setState(() => _step--),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
+                      child: Text(s.t('back')),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  FilledButton(
+                    onPressed: () {
+                      if (_isLast) {
+                        _close();
+                      } else {
+                        setState(() => _step++);
+                      }
+                    },
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                    ),
+                    child: Text(_isLast ? s.t('done') : s.t('next')),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(s.t('skip')),
-        ),
-        const Spacer(),
-        if (_step > 0)
-          OutlinedButton(
-            onPressed: () => setState(() => _step--),
-            child: Text(s.t('back')),
-          ),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () {
-            if (_isLast) {
-              Navigator.of(context).pop();
-            } else {
-              setState(() => _step++);
-            }
-          },
-          child: Text(_isLast ? s.t('done') : s.t('next')),
-        ),
-      ],
     );
   }
 }

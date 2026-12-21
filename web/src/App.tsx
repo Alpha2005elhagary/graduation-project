@@ -749,8 +749,32 @@ export default function App() {
       }
       if (result.data) {
         applyRemoteState(result.data);
+      } else {
+        // Clean empty state: do not keep any cached account data.
+        setHabits([]);
+        setTasks([]);
+        setHabitProofs([]);
+        setInsight({ riskPercent: 0, headlineAr: "", headlineEn: "", recommendationAr: "", recommendationEn: "" });
+        setMessages([]);
+        setUserFirstName("");
+        setUserLastName("");
+        setUserEmail("");
+        setUserGender("auto");
+        setUserAvatar(null);
+        setInitialGoalNote("");
+        setUserProfileText("");
+        setCoachProfile(DEFAULT_COACH_PROFILE);
+        setLearnedFacts([]);
+        setNotificationSettings(INITIAL_NOTIFICATION_SETTINGS);
+        setBedtimeSettings(INITIAL_BEDTIME_SETTINGS);
+        setNotifications([]);
+        setTriggeredKeys([]);
+        setSnoozedUntil({});
+        setJoinedChallengeIds([]);
+        setReflections([]);
+        setFocusHistory([]);
+        setNewlyUnlockedTrophyId(null);
       }
-      // Safe fallback: keep current/default state for empty or network-error results.
       setRemoteReady(true);
     };
     run();

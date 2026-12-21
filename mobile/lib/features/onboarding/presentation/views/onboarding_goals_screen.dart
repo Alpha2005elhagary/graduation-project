@@ -70,12 +70,12 @@ class _OnboardingGoalsScreenState extends State<OnboardingGoalsScreen> {
     final AppStateViewModel stateVm = context.read<AppStateViewModel>();
     final AuthViewModel auth = context.read<AuthViewModel>();
     final bool editing = _isEditing(context);
+    final user = auth.user;
 
     if (!editing) {
       await stateVm.load();
       if (!mounted) return;
 
-      final user = auth.user;
       if (user != null && stateVm.state.userEmail.trim().isEmpty) {
         stateVm.greet(AuthIdentity(
           email: user.email,
@@ -89,10 +89,8 @@ class _OnboardingGoalsScreenState extends State<OnboardingGoalsScreen> {
       }
     }
 
-    final AppStrings s = AppStrings.of(context);
     String first = stateVm.state.userFirstName.trim();
     String last = stateVm.state.userLastName.trim();
-    final user = auth.user;
     if (first.isEmpty && user != null) first = user.firstName.trim();
     if (last.isEmpty && user != null) last = user.lastName.trim();
     _first.text = first;
@@ -100,6 +98,7 @@ class _OnboardingGoalsScreenState extends State<OnboardingGoalsScreen> {
 
     final String existing = stateVm.state.userProfileText.trim();
     if (existing.isNotEmpty) {
+      final AppStrings s = AppStrings.of(context);
       final List<String> goalTexts = _goals
           .map((g) => s.isArabic ? g.profileAr : g.profileEn)
           .toList(growable: false);

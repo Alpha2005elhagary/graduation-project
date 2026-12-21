@@ -19,6 +19,7 @@ public sealed class Notification
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
     public Guid? HabitId { get; set; }
+    public string? HabitKey { get; set; }
     public string HabitNameAr { get; set; } = string.Empty;
     public string HabitNameEn { get; set; } = string.Empty;
     public HabitType HabitType { get; set; } = HabitType.Build;

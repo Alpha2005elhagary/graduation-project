@@ -361,6 +361,10 @@ namespace Ma3ak.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("image_path");
 
+                    b.Property<bool>("Selected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("selected");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
@@ -494,6 +498,10 @@ namespace Ma3ak.Infrastructure.Migrations
                     b.Property<Guid?>("HabitId")
                         .HasColumnType("uuid")
                         .HasColumnName("habit_id");
+
+                    b.Property<string>("HabitKey")
+                        .HasColumnType("text")
+                        .HasColumnName("habit_key");
 
                     b.Property<string>("HabitNameAr")
                         .IsRequired()

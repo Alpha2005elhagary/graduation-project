@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Ma3ak.Application.Common.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 using Ma3ak.Application.Features.State;
 using Ma3ak.Domain.Entities;
 using Ma3ak.Domain.Services;
@@ -27,25 +28,28 @@ public sealed class StateService : IStateService
         _clock = clock;
     }
 
+    /// <summary>
+    /// Reads the user's state. A single context keeps this simple and avoids
+    /// opening many database connections for one sync.
+    /// </summary>
     public async Task<PersistedStateDto> GetStateAsync(Guid userId, CancellationToken ct = default)
     {
         var profile = await _db.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == userId, ct);
+        var notifSettings = await _db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, ct);
+        var bedtime = await _db.BedtimeSettings.AsNoTracking().FirstOrDefaultAsync(b => b.UserId == userId, ct);
+        var triggers = await _db.NotificationTriggers.AsNoTracking().Where(t => t.UserId == userId).ToListAsync(ct);
         var habits = await _db.Habits.AsNoTracking().Include(h => h.CheckIns).Where(h => h.UserId == userId).ToListAsync(ct);
         var tasks = await _db.Tasks.AsNoTracking().Include(t => t.SubTasks).Where(t => t.UserId == userId).ToListAsync(ct);
         var proofs = await _db.HabitProofs.AsNoTracking().Where(p => p.UserId == userId).ToListAsync(ct);
+        var focus = await _db.FocusHistory.AsNoTracking().Where(f => f.UserId == userId).ToListAsync(ct);
         var insight = await _db.Insights.AsNoTracking().FirstOrDefaultAsync(i => i.UserId == userId, ct);
         var messages = await _db.Messages.AsNoTracking().Where(m => m.UserId == userId).OrderBy(m => m.CreatedAt).ToListAsync(ct);
-        var notifSettings = await _db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, ct);
         var reminders = await _db.HabitReminders.AsNoTracking().Where(r => r.UserId == userId).ToListAsync(ct);
-        var bedtime = await _db.BedtimeSettings.AsNoTracking().FirstOrDefaultAsync(b => b.UserId == userId, ct);
         var notifications = await _db.Notifications.AsNoTracking().Where(n => n.UserId == userId).ToListAsync(ct);
-        var triggers = await _db.NotificationTriggers.AsNoTracking().Where(t => t.UserId == userId).ToListAsync(ct);
         var reflections = await _db.Reflections.AsNoTracking().Where(r => r.UserId == userId).OrderBy(r => r.CheckInDate).ToListAsync(ct);
-        var focus = await _db.FocusHistory.AsNoTracking().Where(f => f.UserId == userId).ToListAsync(ct);
         var joined = await _db.ChallengeParticipants.AsNoTracking().Where(c => c.UserId == userId).Select(c => c.ChallengeId).ToListAsync(ct);
 
         return new PersistedStateDto(
-            Screen: "dashboard",
             Lang: profile is null ? "ar" : (profile.Language == Ma3ak.Domain.Enums.Language.Ar ? "ar" : "en"),
             Theme: profile is null ? "light" : (profile.Theme == Ma3ak.Domain.Enums.ThemeMode.Dark ? "dark" : "light"),
             UserFirstName: profile?.FirstName ?? "",
@@ -93,11 +97,16 @@ public sealed class StateService : IStateService
             await UpsertMessagesAsync(userId, state.Messages, ct);
             await UpsertNotificationSettingsAsync(userId, state.NotificationSettings, habitIdMap, habitIds, ct);
             await UpsertBedtimeAsync(userId, state.BedtimeSettings, ct);
-            ReplaceNotifications(userId, state.Notifications);
+            ReplaceNotifications(userId, state.Notifications, habitIdMap, habitIds);
             ReplaceTriggeredKeys(userId, state.TriggeredKeys);
             ReplaceReflections(userId, state.Reflections);
             ReplaceFocus(userId, state.FocusHistory);
-            ReplaceChallengeParticipants(userId, state.JoinedChallengeIds);
+            var validChallengeIds = await _db.Challenges
+                .AsNoTracking()
+                .Select(c => c.Id)
+                .ToListAsync(ct);
+            var validChallengeSet = new HashSet<string>(validChallengeIds, StringComparer.Ordinal);
+            ReplaceChallengeParticipants(userId, state.JoinedChallengeIds, validChallengeSet);
 
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -307,6 +316,7 @@ public sealed class StateService : IStateService
                 HabitId = proofHabitId,
                 UserId = userId,
                 Status = StateMappers.ParseProofStatus(p.Status),
+                Selected = p.Selected,
                 ImagePath = p.ImageDataUrl,
                 AiConfidence = p.AiConfidence is null ? null : (decimal)p.AiConfidence,
                 AiFeedback = p.AiFeedback,
@@ -449,15 +459,37 @@ public sealed class StateService : IStateService
         bs.UpdatedAt = _clock.UtcNow;
     }
 
-    private void ReplaceNotifications(Guid userId, List<SmartNotificationDto> notifications)
+    private void ReplaceNotifications(
+        Guid userId,
+        List<SmartNotificationDto> notifications,
+        Dictionary<string, Guid> habitIdMap,
+        HashSet<Guid> habitIds)
     {
         foreach (var n in notifications)
         {
+            Guid? resolvedHabitId = null;
+            string? habitKey = null;
+            if (Guid.TryParse(n.HabitId, out var parsedHabitId))
+            {
+                resolvedHabitId = parsedHabitId;
+            }
+            else if (!string.IsNullOrWhiteSpace(n.HabitId) &&
+                     habitIdMap.TryGetValue(n.HabitId, out var mappedHabitId))
+            {
+                resolvedHabitId = mappedHabitId;
+            }
+            else if (!string.IsNullOrWhiteSpace(n.HabitId))
+            {
+                // Keep non-GUID ids (e.g. task:...) so they survive the round trip.
+                habitKey = n.HabitId;
+            }
+
             _db.Notifications.Add(new Notification
             {
                 Id = Guid.TryParse(n.Id, out var nid) ? nid : Guid.NewGuid(),
                 UserId = userId,
-                HabitId = Guid.TryParse(n.HabitId, out var hid) ? hid : null,
+                HabitId = resolvedHabitId,
+                HabitKey = habitKey,
                 HabitNameAr = n.HabitNameAr,
                 HabitNameEn = n.HabitNameEn,
                 HabitType = StateMappers.ParseHabitType(n.HabitType),
@@ -520,10 +552,16 @@ public sealed class StateService : IStateService
         }
     }
 
-    private void ReplaceChallengeParticipants(Guid userId, List<string> challengeIds)
+    private void ReplaceChallengeParticipants(Guid userId, List<string> challengeIds, HashSet<string> validChallengeIds)
     {
         foreach (var cid in challengeIds)
         {
+            // Skip challenge ids that do not exist, so a stale client cannot
+            // break the challenge_participants foreign key.
+            if (string.IsNullOrWhiteSpace(cid) || !validChallengeIds.Contains(cid))
+            {
+                continue;
+            }
             _db.ChallengeParticipants.Add(new ChallengeParticipant
             {
                 UserId = userId,

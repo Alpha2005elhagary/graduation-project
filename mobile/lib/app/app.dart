@@ -56,6 +56,8 @@ class _Ma3akAppState extends State<Ma3akApp> with WidgetsBindingObserver {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      // Push any pending change before the app goes to the background.
+      unawaited(widget.stateViewModel.flush());
       // Sync notifications when the app is closed/backgrounded so they fire later.
       final AppStateViewModel stateVm = widget.stateViewModel;
       final bool arabic =

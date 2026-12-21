@@ -1,6 +1,8 @@
 {
   "devDependencies": {
-    "changelint": "0.1.7"
+    "@temporalio/testing": "1.26.0",
+    "changelint": "0.1.7",
+    "tsx": "4.23.15"
   },
   "name": "ma3ak",
   "private": true,
@@ -9,6 +11,16 @@
     "lint": "changelint",
     "typecheck": "npm --prefix web run lint",
     "test": "npm --prefix web run test",
-    "build": "npm --prefix web run build"
+    "build": "npm --prefix web run build",
+    "temporal:server": "node temporal/server.mjs",
+    "temporal:worker": "tsx temporal/worker.mjs",
+    "temporal:start": "tsx temporal/start.mjs",
+    "temporal:test": "node temporal/check.mjs"
+  },
+  "dependencies": {
+    "@temporalio/client": "1.26.0",
+    "@temporalio/envconfig": "1.26.0",
+    "@temporalio/worker": "1.26.0",
+    "@temporalio/workflow": "1.26.0"
   }
 }

@@ -17,14 +17,18 @@ class AppStateViewModel extends ChangeNotifier {
     required LoadStateUseCase loadState,
     required SaveStateUseCase saveState,
     bool Function()? isArabic,
+    AppState? Function()? readCached,
   })  : _loadState = loadState,
         _saveState = saveState,
-        _isArabic = isArabic;
+        _isArabic = isArabic,
+        _readCached = readCached;
 
   final LoadStateUseCase _loadState;
   final SaveStateUseCase _saveState;
   final bool Function()? _isArabic;
+  final AppState? Function()? _readCached;
   Timer? _notificationDebounce;
+  Timer? _saveDebounce;
 
   AppState _state = const AppState();
   bool _loading = false;
@@ -40,6 +44,15 @@ class AppStateViewModel extends ChangeNotifier {
   String? get saveError => _saveError;
 
   Future<void> load() async {
+    // Show the last saved state at once, then refresh it from the server.
+    if (!_loaded && _readCached != null) {
+      final AppState? cached = _readCached();
+      if (cached != null) {
+        _state = cached;
+        _loaded = true;
+        notifyListeners();
+      }
+    }
     _loading = true;
     _error = null;
     notifyListeners();
@@ -424,6 +437,7 @@ class AppStateViewModel extends ChangeNotifier {
     _saveError = null;
     _dirty = false;
     _notificationDebounce?.cancel();
+    _saveDebounce?.cancel();
     unawaited(LocalNotifications.cancelAll());
     notifyListeners();
   }
@@ -431,6 +445,7 @@ class AppStateViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _notificationDebounce?.cancel();
+    _saveDebounce?.cancel();
     super.dispose();
   }
 
@@ -461,10 +476,16 @@ class AppStateViewModel extends ChangeNotifier {
   bool _saving = false;
   bool _dirty = false;
 
+  /// Waits a short moment before saving so a burst of taps costs one PUT.
   void _persist() {
     _dirty = true;
     if (_saving) return;
-    _pendingSave = _drainSaves();
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(const Duration(milliseconds: 350), () {
+      _saveDebounce = null;
+      if (_saving || !_dirty) return;
+      _pendingSave = _drainSaves();
+    });
   }
 
   /// Sends one save at a time and always the latest state, so two saves never
@@ -472,7 +493,7 @@ class AppStateViewModel extends ChangeNotifier {
   Future<void> _drainSaves() async {
     _saving = true;
     try {
-      do {
+      while (_dirty) {
         _dirty = false;
         final AppState snapshot = _state;
         try {
@@ -485,7 +506,7 @@ class AppStateViewModel extends ChangeNotifier {
           _saveError = error is ApiException ? error.message : 'Could not save your changes.';
           notifyListeners();
         }
-      } while (_dirty);
+      }
     } finally {
       _saving = false;
     }
@@ -493,6 +514,8 @@ class AppStateViewModel extends ChangeNotifier {
 
   /// Waits for the latest in-flight save (used before sign-out and in tests).
   Future<void> flush() async {
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
     while (_saving || _dirty) {
       if (_dirty && !_saving) {
         _pendingSave = _drainSaves();

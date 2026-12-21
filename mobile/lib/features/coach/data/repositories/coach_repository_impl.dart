@@ -36,6 +36,34 @@ class CoachRepositoryImpl implements CoachRepository {
       );
 
   @override
+  Stream<Map<String, dynamic>> sendMessageStream({
+    required List<ChatMessage> messages,
+    required List<Habit> habits,
+    required List<TaskItem> tasks,
+    required String userName,
+    required String lang,
+    String? profileText,
+    bool allowTools = true,
+    List<Map<String, dynamic>>? toolExchange,
+    String? preferredModel,
+    Map<String, dynamic>? coachProfile,
+    List<String>? learnedFacts,
+  }) =>
+      _remote.chatStream(
+        messages: messages,
+        habits: habits,
+        tasks: tasks,
+        userName: userName,
+        lang: lang,
+        profileText: profileText,
+        allowTools: allowTools,
+        toolExchange: toolExchange,
+        preferredModel: preferredModel,
+        coachProfile: coachProfile,
+        learnedFacts: learnedFacts,
+      );
+
+  @override
   Future<Map<String, dynamic>> synthesize({
     required String text,
     required String lang,

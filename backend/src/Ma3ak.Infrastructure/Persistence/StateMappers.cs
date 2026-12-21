@@ -54,7 +54,7 @@ internal static class StateMappers
         }
 
         return new HabitProofRecordDto(
-            p.HabitId.ToString(), false, p.Status.ToString().ToLowerInvariant(),
+            p.HabitId.ToString(), p.Selected, p.Status.ToString().ToLowerInvariant(),
             p.ImagePath, p.AiConfidence is null ? null : (double)p.AiConfidence,
             p.AiFeedback, detected, p.VerifiedAt?.ToString("O"));
     }
@@ -73,7 +73,7 @@ internal static class StateMappers
         new(f.SessionDate.ToString("yyyy-MM-dd"), f.Minutes, f.Sessions);
 
     public static SmartNotificationDto ToDto(Notification n) => new(
-        n.Id.ToString(), n.HabitId?.ToString() ?? "", n.HabitNameAr, n.HabitNameEn,
+        n.Id.ToString(), n.HabitId?.ToString() ?? n.HabitKey ?? "", n.HabitNameAr, n.HabitNameEn,
         n.HabitType.ToString().ToLowerInvariant(), n.PeakPeriod.ToString().ToLowerInvariant(),
         n.ScheduledTime, n.TitleAr, n.TitleEn, n.BodyAr, n.BodyEn,
         n.TriggeredAt.ToString("O"), n.IsRead, n.IsUrgent, n.MutedInBedtime);

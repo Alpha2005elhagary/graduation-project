@@ -53,6 +53,58 @@ class CoachRemoteDataSource {
     return json is Map<String, dynamic> ? json : <String, dynamic>{};
   }
 
+  /// Streams coach chat replies. The server may answer with SSE (`partial`/`reply`/
+  /// `done`) for plain chat, or a single JSON object for tool/action requests.
+  Stream<Map<String, dynamic>> chatStream({
+    required List<ChatMessage> messages,
+    required List<Habit> habits,
+    required List<TaskItem> tasks,
+    required String userName,
+    required String lang,
+    String? profileText,
+    bool allowTools = true,
+    List<Map<String, dynamic>>? toolExchange,
+    String? preferredModel,
+    DateTime? now,
+    Map<String, dynamic>? coachProfile,
+    List<String>? learnedFacts,
+  }) {
+    final DateTime current = now ?? DateTime.now();
+    final String time =
+        '${current.hour.toString().padLeft(2, '0')}:${current.minute.toString().padLeft(2, '0')}';
+    return _api.postSse(
+      '/api/coach/chat',
+      timeout: const Duration(seconds: 45),
+      body: <String, dynamic>{
+        'messages': messages
+            .map((ChatMessage m) => <String, String>{'role': m.role, 'content': m.content})
+            .toList(growable: false),
+        'userName': userName,
+        'userProfileText': profileText ?? '',
+        'lang': lang,
+        if (coachProfile != null) 'coachProfile': coachProfile,
+        if (learnedFacts != null && learnedFacts.isNotEmpty) 'learnedFacts': learnedFacts,
+        'habits': habits.map(_habitPayload).toList(growable: false),
+        'tasks': tasks
+            .map((TaskItem t) => <String, dynamic>{
+                  'title': t.titleAr,
+                  'titleAr': t.titleAr,
+                  'titleEn': t.titleEn,
+                  'completed': t.completed,
+                  'scheduledTime': t.scheduledTime,
+                  'durationMinutes': t.durationMinutes,
+                })
+            .toList(growable: false),
+        'currentTime': time,
+        'dayOfWeek': _weekday(current.weekday),
+        'allowTools': allowTools,
+        if (preferredModel != null && preferredModel.isNotEmpty) 'preferredModel': preferredModel,
+        if (toolExchange != null && toolExchange.isNotEmpty) 'toolExchange': toolExchange,
+        'stream': true,
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> tts({
     required String text,
     required String lang,
@@ -69,6 +121,23 @@ class CoachRemoteDataSource {
     );
     return json is Map<String, dynamic> ? json : <String, dynamic>{};
   }
+
+  /// Streams raw PCM audio lines from `/api/coach/tts-stream` so playback can
+  /// start before the whole reply is synthesized.
+  Stream<Map<String, dynamic>> ttsStream({
+    required String text,
+    required String lang,
+    String? voiceId,
+  }) =>
+      _api.postNdjson(
+        '/api/coach/tts-stream',
+        timeout: const Duration(seconds: 45),
+        body: <String, dynamic>{
+          'text': text,
+          'lang': lang,
+          if (voiceId != null && voiceId.isNotEmpty) 'voiceId': voiceId,
+        },
+      );
 
   Future<String> transcribe({
     required String audioBase64,

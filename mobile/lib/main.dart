@@ -21,15 +21,16 @@ Future<void> main() async {
 
   final AppStateViewModel state = dependencies.createAppStateViewModel();
   if (auth.isAuthenticated) {
-    final AuthUser? user = auth.user;
-    if (user != null) {
-      state.greet(AuthIdentity(
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-      ));
-    }
-    unawaited(state.load());
+    unawaited(state.load().then((_) {
+      final AuthUser? user = auth.user;
+      if (user != null && state.state.userFirstName.trim().isEmpty) {
+        state.greet(AuthIdentity(
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        ));
+      }
+    }));
   }
 
   runApp(Ma3akApp(

@@ -10,6 +10,11 @@ class AppConfig {
     defaultValue: 'https://ma3ak.tryasp.net',
   );
 
+  static const String apiBackupBaseUrl = String.fromEnvironment(
+    'API_BACKUP_BASE_URL',
+    defaultValue: 'https://ma3akup.somee.com',
+  );
+
   static const String apiPrefix = '/api';
 
   /// Supabase project that owns the Google provider.

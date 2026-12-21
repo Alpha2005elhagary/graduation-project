@@ -36,6 +36,9 @@ class StateRepositoryImpl implements StateRepository {
     await _remote.putState(json);
   }
 
+  /// Last saved state on the device, available without the network.
+  AppState? readCachedState() => _readCache();
+
   AppState? _readCache() {
     final Map<String, dynamic>? cached = _cache.readState();
     return cached == null ? null : StateMapper.fromJson(cached);

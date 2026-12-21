@@ -46,7 +46,6 @@ class StateMapper {
         (json['bedtimeSettings'] as Map<String, dynamic>?) ?? <String, dynamic>{};
 
     return AppState(
-      screen: _str(json['screen'], 'dashboard'),
       lang: _str(json['lang'], 'ar'),
       theme: _str(json['theme'], 'light'),
       userFirstName: _str(json['userFirstName']),
@@ -211,7 +210,6 @@ class StateMapper {
 
   static Map<String, dynamic> toJson(AppState state) {
     return <String, dynamic>{
-      'screen': state.screen,
       'lang': state.lang,
       'theme': state.theme,
       'userFirstName': state.userFirstName,

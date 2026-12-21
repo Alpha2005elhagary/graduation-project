@@ -40,14 +40,23 @@ class AppDependencies {
     required this.localCache,
     required this.stateRemote,
     required this.coachRemote,
+    required this.accountKey,
   });
 
   factory AppDependencies.create(SharedPreferences prefs) {
-    final ApiClient api = ApiClient(baseUrl: AppConfig.apiBaseUrl);
+    final ApiClient api = ApiClient(
+      baseUrl: AppConfig.apiBaseUrl,
+      backupBaseUrl: AppConfig.apiBackupBaseUrl,
+    );
     final TokenStorage tokens = SharedPreferencesTokenStorage(prefs);
-    final LocalJsonCache cache = LocalJsonCache(prefs);
-
     final AuthLocalDataSource authLocal = AuthLocalDataSource(tokens, prefs);
+    String accountKey() {
+      final user = authLocal.readUser();
+      if (user != null && user.id.trim().isNotEmpty) return user.id.trim();
+      if (user != null && user.email.trim().isNotEmpty) return user.email.trim();
+      return 'guest';
+    }
+    final LocalJsonCache cache = LocalJsonCache(prefs, accountKey: accountKey);
     final AuthRemoteDataSource authRemote = AuthRemoteDataSource(api);
     final AuthRepository authRepository = AuthRepositoryImpl(
       remote: authRemote,
@@ -65,6 +74,7 @@ class AppDependencies {
       localCache: cache,
       stateRemote: StateRemoteDataSource(api),
       coachRemote: CoachRemoteDataSource(api),
+      accountKey: accountKey,
     );
   }
 
@@ -74,6 +84,7 @@ class AppDependencies {
   final LocalJsonCache localCache;
   final StateRemoteDataSource stateRemote;
   final CoachRemoteDataSource coachRemote;
+  final String Function() accountKey;
 
   AuthViewModel createAuthViewModel() => AuthViewModel(
         login: LoginUseCase(authRepository),
@@ -91,6 +102,7 @@ class AppDependencies {
       loadState: LoadStateUseCase(repository),
       saveState: SaveStateUseCase(repository),
       isArabic: () => (prefs.getString('ma3ak_locale') ?? 'ar') == 'ar',
+      readCached: repository.readCachedState,
     );
   }
 
@@ -103,6 +115,7 @@ class AppDependencies {
       state: state,
       prefs: prefs,
       remote: coachRemote,
+      accountKey: accountKey,
     );
   }
 

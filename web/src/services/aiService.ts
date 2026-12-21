@@ -1707,13 +1707,11 @@ export function resolveActiveCoachVoiceId(
     return normalizeCoachVoiceId(overrideVoiceId);
   }
   try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const rawProfile = window.localStorage.getItem("ma3ak_coach_profile");
-      if (rawProfile) {
-        const parsed = JSON.parse(rawProfile) as { voiceId?: string };
-        if (parsed?.voiceId) {
-          return normalizeCoachVoiceId(parsed.voiceId);
-        }
+    const rawProfile = safeStorage.getString("ma3ak_coach_profile", "");
+    if (rawProfile) {
+      const parsed = JSON.parse(rawProfile) as { voiceId?: string };
+      if (parsed?.voiceId) {
+        return normalizeCoachVoiceId(parsed.voiceId);
       }
     }
   } catch {
@@ -1728,20 +1726,18 @@ export function saveCoachProfileVoiceSnapshot(
   const normalizedVoice = normalizeCoachVoiceId(patch.voiceId);
   setStoredCoachVoiceId(normalizedVoice);
   try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const existingRaw = window.localStorage.getItem("ma3ak_coach_profile");
-      const existing = existingRaw
-        ? (JSON.parse(existingRaw) as Record<string, unknown>)
-        : {};
-      window.localStorage.setItem(
-        "ma3ak_coach_profile",
-        JSON.stringify({
-          ...existing,
-          ...patch,
-          voiceId: normalizedVoice,
-        })
-      );
-    }
+    const existingRaw = safeStorage.getString("ma3ak_coach_profile", "");
+    const existing = existingRaw
+      ? (JSON.parse(existingRaw) as Record<string, unknown>)
+      : {};
+    safeStorage.setString(
+      "ma3ak_coach_profile",
+      JSON.stringify({
+        ...existing,
+        ...patch,
+        voiceId: normalizedVoice,
+      })
+    );
   } catch {
     // Ignore storage quota/access errors
   }

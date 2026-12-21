@@ -16,7 +16,7 @@ import {
 import { Language, ThemeMode } from "../types";
 import { TRANSLATIONS } from "../i18n";
 import { Logo } from "./Logo";
-import { startGoogleSignIn } from "../supabaseAuth";
+import { startGoogleSignIn, storeAuthSession } from "../supabaseAuth";
 
 interface AuthScreenProps {
   lang: Language;
@@ -36,34 +36,6 @@ interface AuthScreenProps {
 }
 
 type AuthViewMode = "login" | "signup" | "forgot_request" | "forgot_reset";
-
-interface LocalAccountRecord {
-  firstName: string;
-  lastName: string;
-  email: string;
-  password: string;
-}
-
-const LOCAL_ACCOUNTS_KEY = "ma3ak_local_accounts_v1";
-
-function loadLocalAccounts(): LocalAccountRecord[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_ACCOUNTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveLocalAccounts(accounts: LocalAccountRecord[]): void {
-  try {
-    localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts));
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   lang,
@@ -147,8 +119,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         });
         const data = (await res.json()) as {
           error?: string;
+          accessToken?: string;
+          refreshToken?: string;
           user?: { firstName: string; lastName: string; email: string };
         };
+        if (data.accessToken) storeAuthSession(data.accessToken, data.refreshToken);
         if (!res.ok) {
           if (res.status >= 500) throw new Error("SERVER_UNAVAILABLE");
           setErrorMsg(data.error || t.auth.invalidCredentialsError);
@@ -164,24 +139,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           data.user.email
         );
       } catch {
-        // Automatic local-first fallback when backend server is offline
-        const accounts = loadLocalAccounts();
-        const existingIdx = accounts.findIndex(
-          (a) => a.email.toLowerCase() === cleanEmail.toLowerCase()
+        // Local accounts are disabled: every account needs the backend so data
+        // stays private and synced.
+        setErrorMsg(
+          lang === "ar"
+            ? "تعذر الاتصال بالسيرفر. حاول تاني."
+            : "Could not reach the server. Please try again."
         );
-        const record: LocalAccountRecord = {
-          firstName: cleanFirst,
-          lastName: cleanLast,
-          email: cleanEmail,
-          password,
-        };
-        if (existingIdx >= 0) {
-          accounts[existingIdx] = record;
-        } else {
-          accounts.push(record);
-        }
-        saveLocalAccounts(accounts);
-        onAuthenticated(cleanFirst, cleanLast, cleanEmail);
       } finally {
         setSubmitting(false);
       }
@@ -196,7 +160,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
-    // Login flow with automatic local-first fallback
+    // Login flow (server account only).
     setSubmitting(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -213,23 +177,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
       const data = (await res.json()) as {
         error?: string;
+        accessToken?: string;
+        refreshToken?: string;
         user?: { firstName: string; lastName: string; email: string };
       };
+      if (data.accessToken) storeAuthSession(data.accessToken, data.refreshToken);
       if (!res.ok || !data.user) {
-        // Check local accounts before showing invalid credentials
-        const localMatch = loadLocalAccounts().find(
-          (a) =>
-            a.email.toLowerCase() === cleanEmail.toLowerCase() &&
-            a.password === password
-        );
-        if (localMatch) {
-          onAuthenticated(
-            localMatch.firstName,
-            localMatch.lastName,
-            localMatch.email
-          );
-          return;
-        }
         setErrorMsg(data.error || t.auth.invalidCredentialsError);
         return;
       }
@@ -251,32 +204,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       onAuthenticated(resolvedFirst, resolvedLast, data.user.email);
     } catch {
-      const localAccounts = loadLocalAccounts();
-      const matched = localAccounts.find(
-        (a) => a.email.toLowerCase() === cleanEmail.toLowerCase()
+      setErrorMsg(
+        lang === "ar"
+          ? "تعذر الاتصال بالسيرفر. حاول تاني."
+          : "Could not reach the server. Please try again."
       );
-      if (matched) {
-        if (matched.password && password && matched.password !== password) {
-          setErrorMsg(t.auth.invalidCredentialsError);
-          return;
-        }
-        onAuthenticated(matched.firstName, matched.lastName, matched.email);
-        return;
-      }
-      const fallbackFirst =
-        defaultFirstName.trim() ||
-        cleanEmail.split("@")[0] ||
-        (lang === "ar" ? "عمر" : "Omar");
-      saveLocalAccounts([
-        ...localAccounts,
-        {
-          firstName: fallbackFirst,
-          lastName: defaultLastName.trim(),
-          email: cleanEmail,
-          password,
-        },
-      ]);
-      onAuthenticated(fallbackFirst, defaultLastName.trim(), cleanEmail);
     } finally {
       setSubmitting(false);
     }
@@ -375,30 +307,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setMode("login");
       setSuccessMsg(t.auth.resetSuccessNotice);
     } catch {
-      // Local password reset fallback
-      const cleanEmail = email.trim() || "omar@ma3ak.app";
-      const accounts = loadLocalAccounts();
-      const idx = accounts.findIndex(
-        (a) => a.email.toLowerCase() === cleanEmail.toLowerCase()
+      setErrorMsg(
+        lang === "ar"
+          ? "تعذر الاتصال بالسيرفر. حاول تاني."
+          : "Could not reach the server. Please try again."
       );
-      if (idx >= 0) {
-        accounts[idx] = { ...accounts[idx], password: newPassword };
-      } else {
-        accounts.push({
-          firstName: defaultFirstName || (lang === "ar" ? "عمر" : "Omar"),
-          lastName: defaultLastName || "",
-          email: cleanEmail,
-          password: newPassword,
-        });
-      }
-      saveLocalAccounts(accounts);
-      setPreviewOtp(null);
-      setOtp("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setPassword("");
-      setMode("login");
-      setSuccessMsg(t.auth.resetSuccessNotice);
     } finally {
       setSubmitting(false);
     }

@@ -1,3 +1,5 @@
+import { accountScopedKey } from "../services/memoryService";
+
 export type HabitDuplicateTypeInput = "quit" | "build" | null | undefined;
 export type ResolvedHabitType = "quit" | "build" | "unknown";
 export type HabitTypeSource = "given" | "inferred" | "unknown";
@@ -2362,7 +2364,7 @@ function hydrateClientTranslationCacheFromStorage(): void {
   clientStorageLoaded = true;
   try {
     if (typeof localStorage === "undefined") return;
-    const raw = localStorage.getItem(CLIENT_TRANSLATION_STORAGE_KEY);
+    const raw = localStorage.getItem(accountScopedKey(CLIENT_TRANSLATION_STORAGE_KEY));
     if (!raw) return;
     const parsed = JSON.parse(raw) as Record<string, HabitNameTranslationPair>;
     if (parsed && typeof parsed === "object") {
@@ -2388,7 +2390,7 @@ function persistClientTranslationCacheToStorage(): void {
     if (typeof localStorage === "undefined") return;
     const entries = Array.from(CLIENT_TRANSLATION_CACHE.entries()).slice(-300);
     localStorage.setItem(
-      CLIENT_TRANSLATION_STORAGE_KEY,
+      accountScopedKey(CLIENT_TRANSLATION_STORAGE_KEY),
       JSON.stringify(Object.fromEntries(entries))
     );
   } catch {
@@ -2431,7 +2433,7 @@ export function clearHabitNameTranslationCache(): void {
   clientStorageLoaded = false;
   try {
     if (typeof localStorage !== "undefined") {
-      localStorage.removeItem(CLIENT_TRANSLATION_STORAGE_KEY);
+      localStorage.removeItem(accountScopedKey(CLIENT_TRANSLATION_STORAGE_KEY));
     }
   } catch {
     // Ignore storage errors

@@ -10,6 +10,34 @@ export const SUPABASE_URL = "https://xsmurdfakyfxaztkohua.supabase.co";
 const APP_PATH = "/app/";
 
 export const TOKEN_KEY = "ma3ak_api_token";
+
+/** Returns the saved access token from localStorage, or migrates a legacy
+ * sessionStorage token. Keeping it in localStorage lets a new tab or a
+ * restarted browser stay signed in and keep syncing with the backend. */
+export const getAccessToken = (): string | null => {
+  try {
+    const stored = localStorage.getItem(TOKEN_KEY);
+    if (stored) return stored;
+    const legacy = sessionStorage.getItem(TOKEN_KEY);
+    if (legacy) {
+      localStorage.setItem(TOKEN_KEY, legacy);
+      sessionStorage.removeItem(TOKEN_KEY);
+      return legacy;
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return null;
+};
+
+export const setAccessToken = (token: string | null | undefined): void => {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+};
 // The access token lives one hour. The refresh token keeps the session open
 // after that, so a user does not get signed out in the middle of the day.
 const REFRESH_KEY = "ma3ak_refresh_token";
@@ -104,11 +132,27 @@ export const consumeOAuthRedirect = (): {
   if (!token) return null;
 
   const profile = toProfile(decodeJwt(token));
-  sessionStorage.setItem(TOKEN_KEY, token);
+  setAccessToken(token);
   storeRefreshToken(hash.get("refresh_token"));
-  sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage errors
+  }
   clearUrlSession();
   return { token, profile };
+};
+
+export const storeAuthSession = (
+  accessToken: string | null | undefined,
+  refreshToken?: string | null
+): void => {
+  try {
+    if (accessToken) setAccessToken(accessToken);
+    storeRefreshToken(refreshToken);
+  } catch {
+    // Ignore storage errors
+  }
 };
 
 export const storeRefreshToken = (refreshToken: string | null | undefined) => {
@@ -148,7 +192,7 @@ export const refreshAccessToken = async (): Promise<string | null> => {
     };
     if (!data.accessToken) return null;
 
-    sessionStorage.setItem(TOKEN_KEY, data.accessToken);
+    setAccessToken(data.accessToken);
     storeRefreshToken(data.refreshToken ?? refreshToken);
     return data.accessToken;
   } catch {
@@ -158,7 +202,7 @@ export const refreshAccessToken = async (): Promise<string | null> => {
 
 export const getStoredProfile = (): GoogleProfile | null => {
   try {
-    const raw = sessionStorage.getItem(PROFILE_KEY);
+    const raw = localStorage.getItem(PROFILE_KEY) ?? sessionStorage.getItem(PROFILE_KEY);
     return raw ? (JSON.parse(raw) as GoogleProfile) : null;
   } catch {
     return null;
@@ -172,9 +216,31 @@ export const takeOAuthError = (): string | null => {
 };
 
 export const signOutSupabase = async () => {
-  const token = sessionStorage.getItem(TOKEN_KEY);
-  sessionStorage.removeItem(TOKEN_KEY);
-  sessionStorage.removeItem(PROFILE_KEY);
+  const token = getAccessToken();
+  // Clear this account's private browser data so another user on the same
+  // device cannot see it.
+  try {
+    const email = token ? getTokenEmail(token) : "";
+    if (email) {
+      const prefix = `ma3ak_acct_${email}_`;
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(prefix)) keys.push(key);
+      }
+      keys.forEach((key) => localStorage.removeItem(key));
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  setAccessToken(null);
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(PROFILE_KEY);
+    localStorage.removeItem(PROFILE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
   try {
     localStorage.removeItem(REFRESH_KEY);
   } catch {

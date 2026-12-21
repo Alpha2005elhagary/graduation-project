@@ -97,7 +97,8 @@ public sealed class CoachController : ControllerBase
         string? UserGender = null,
         List<string>? LearnedFacts = null,
         string? InitialGoalNote = null,
-        string? PreferredModel = null);
+        string? PreferredModel = null,
+        bool? Stream = null);
 
     public sealed record ToolExchangeItem(string? Name, JsonElement? Args, JsonElement? Response);
 
@@ -338,6 +339,105 @@ public sealed class CoachController : ControllerBase
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Streams a plain chat reply from Gemini as SSE (`data: {"partial": ...}`).
+    /// Returns false when nothing was written, so the caller can fall back.
+    /// </summary>
+    private async Task<bool> TryGeminiStreamAsync(
+        string systemPrompt, List<ChatMessage> messages, ChatRequest request, string model, CancellationToken ct)
+    {
+        if (!IsGeminiConfigured) return false;
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={Uri.EscapeDataString(GeminiApiKey)}";
+        var contents = new List<object>();
+        foreach (var m in messages.Where(m => !string.IsNullOrWhiteSpace(m.Content)).TakeLast(14))
+        {
+            contents.Add(new
+            {
+                role = string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user",
+                parts = new[] { new { text = m.Content!.Trim() } },
+            });
+        }
+        if (contents.Count == 0)
+        {
+            var seed = string.Equals(request.Mode, "onboarding", StringComparison.OrdinalIgnoreCase) ? "ابدأ التعارف معي الآن بسؤالك الأول." : "أهلاً!";
+            contents.Add(new { role = "user", parts = new[] { new { text = seed } } });
+        }
+        var payload = new Dictionary<string, object?>
+        {
+            ["systemInstruction"] = new { parts = new[] { new { text = systemPrompt } } },
+            ["contents"] = contents,
+            ["generationConfig"] = new { temperature = 0.6, maxOutputTokens = 1024, thinkingConfig = new { thinkingLevel = "LOW" } },
+        };
+        var started = false;
+        try
+        {
+            using var http = _httpFactory.CreateClient();
+            http.Timeout = TimeSpan.FromSeconds(28);
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+            using var response = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Gemini stream failed status={Status}", (int)response.StatusCode);
+                return false;
+            }
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var full = new StringBuilder();
+            string? line;
+            while ((line = await reader.ReadLineAsync(ct)) is not null)
+            {
+                if (ct.IsCancellationRequested) return started;
+                if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                var data = line.Substring(5).Trim();
+                if (data.Length == 0 || data == "[DONE]") continue;
+                try
+                {
+                    using var doc = JsonDocument.Parse(data);
+                    if (!doc.RootElement.TryGetProperty("candidates", out var candidates) ||
+                        candidates.ValueKind != JsonValueKind.Array || candidates.GetArrayLength() == 0) continue;
+                    if (!candidates[0].TryGetProperty("content", out var contentEl) ||
+                        !contentEl.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var part in parts.EnumerateArray())
+                    {
+                        if (part.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                        {
+                            var piece = t.GetString();
+                            if (!string.IsNullOrEmpty(piece)) full.Append(piece);
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    continue;
+                }
+                if (full.Length == 0) continue;
+                if (!started)
+                {
+                    started = true;
+                    Response.StatusCode = StatusCodes.Status200OK;
+                    Response.ContentType = "text/event-stream; charset=utf-8";
+                    Response.Headers["Cache-Control"] = "no-cache, no-transform";
+                    Response.Headers["X-Accel-Buffering"] = "no";
+                }
+                await Response.WriteAsync("data: " + JsonSerializer.Serialize(new { partial = full.ToString() }) + "\n\n", ct);
+                await Response.Body.FlushAsync(ct);
+            }
+            if (!started) return false;
+            var finalReply = full.ToString().Trim();
+            await Response.WriteAsync("data: " + JsonSerializer.Serialize(new { reply = finalReply, done = true, modelUsed = model }) + "\n\n", ct);
+            await Response.WriteAsync("data: [DONE]\n\n", ct);
+            await Response.Body.FlushAsync(ct);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            if (started) return true;
+            if (!ct.IsCancellationRequested) _logger.LogWarning(ex, "Gemini stream failed");
+            return false;
+        }
+    }
+
     private async Task<(string reply, List<object> toolCalls)?> CompleteGeminiChatAsync(
         string systemPrompt, List<ChatMessage> messages, ChatRequest request, string model, CancellationToken ct)
     {
@@ -385,7 +485,7 @@ public sealed class CoachController : ControllerBase
         {
             ["systemInstruction"] = new { parts = new[] { new { text = systemPrompt } } },
             ["contents"] = contents,
-            ["generationConfig"] = new { temperature = 0.6, maxOutputTokens = 2048, thinkingConfig = new { thinkingLevel = "LOW" } },
+            ["generationConfig"] = new { temperature = 0.6, maxOutputTokens = 1024, thinkingConfig = new { thinkingLevel = "LOW" } },
         };
         if (toolsActive)
         {
@@ -538,7 +638,7 @@ public sealed class CoachController : ControllerBase
             ["model"] = model,
             ["messages"] = groqMessages,
             ["temperature"] = 0.6,
-            ["max_tokens"] = 1800,
+            ["max_tokens"] = 1024,
         };
         if (toolsActive)
         {
@@ -755,6 +855,16 @@ public sealed class CoachController : ControllerBase
         var preferGroq = preferred.StartsWith("groq:", StringComparison.OrdinalIgnoreCase);
         var systemPromptFull = BuildSystemPrompt(request, habits, name, ar) + BuildCoachExtras(request, ar);
         var hasConversation = messages.Count > 0 || request.Mode == "onboarding";
+
+        // Plain chat questions stream token by token so the reply starts fast.
+        // Action requests keep the non-streaming path because they need tool calls.
+        if (request.Stream == true && !preferGroq && IsGeminiConfigured && hasConversation && !IsActionRequest(last))
+        {
+            foreach (var m in GeminiChatModels)
+            {
+                if (await TryGeminiStreamAsync(systemPromptFull, messages, request, m, ct)) return new EmptyResult();
+            }
+        }
 
         async Task<IActionResult?> TryGeminiAsync(string model)
         {

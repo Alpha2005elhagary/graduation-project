@@ -106,7 +106,6 @@ public sealed record HabitProofRecordDto(
     string? VerifiedAt);
 
 public sealed record PersistedStateDto(
-    string Screen,
     string Lang,
     string Theme,
     string UserFirstName,

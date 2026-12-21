@@ -62,7 +62,7 @@ class AppRouter {
       // The splash screen decides where to go when its animation ends.
       if (location == '/splash') return null;
       if (!loggedIn && !isPublic) return '/welcome';
-      if (loggedIn && isPublic) return '/home';
+      if (loggedIn && isPublic) return '/onboarding';
       return null;
     },
     routes: <RouteBase>[

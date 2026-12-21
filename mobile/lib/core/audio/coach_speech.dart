@@ -33,6 +33,16 @@ class CoachSpeech {
     } catch (_) {
       return;
     }
+    await playBytes(bytes, mimeType: mimeType, maxWait: maxWait);
+  }
+
+  /// Plays raw audio bytes (for example a WAV buffer) and completes when
+  /// playback ends or is stopped. Never throws.
+  static Future<void> playBytes(
+    Uint8List bytes, {
+    String mimeType = 'audio/wav',
+    Duration maxWait = const Duration(minutes: 2),
+  }) async {
     if (bytes.isEmpty) return;
     await stop();
     try {

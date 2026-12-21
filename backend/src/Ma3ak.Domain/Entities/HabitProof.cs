@@ -21,6 +21,7 @@ public sealed class HabitProof
     public Guid HabitId { get; set; }
     public Guid UserId { get; set; }
     public ProofStatus Status { get; set; } = ProofStatus.Pending;
+    public bool Selected { get; set; }
     public string? ImagePath { get; set; }
     public decimal? AiConfidence { get; set; }
     public string? AiFeedback { get; set; }

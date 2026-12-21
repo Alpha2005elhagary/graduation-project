@@ -401,7 +401,19 @@ class _CoachScreenState extends State<CoachScreen> {
                         : () => coach.speak(m.content, lang: arabic ? 'ar' : 'en'),
                   ),
                 ],
-                if (coach.sending) ...<Widget>[
+                if (coach.streamingReply != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  _Bubble(
+                    message: ChatMessage(
+                      id: 'streaming',
+                      role: 'assistant',
+                      content: coach.streamingReply!,
+                      timestamp: '',
+                    ),
+                    arabic: arabic,
+                    onSpeak: null,
+                  ),
+                ] else if (coach.sending) ...<Widget>[
                   const SizedBox(height: 10),
                   const Align(
                     alignment: AlignmentDirectional.centerStart,

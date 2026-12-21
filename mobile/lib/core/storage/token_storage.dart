@@ -39,15 +39,25 @@ class SharedPreferencesTokenStorage implements TokenStorage {
 }
 
 /// Small JSON cache so the app can open the last known state without network.
+/// Each account gets its own cache key so two users never share data.
 class LocalJsonCache {
-  LocalJsonCache(this._prefs);
+  LocalJsonCache(this._prefs, {String Function()? accountKey})
+      : _accountKey = accountKey;
 
   static const String stateKey = 'ma3ak_state_cache';
+  static const String _stateKeyPrefix = 'ma3ak_state_cache_';
 
   final SharedPreferences _prefs;
+  final String Function()? _accountKey;
+
+  String get _key {
+    final String raw = (_accountKey?.call() ?? 'guest').trim().toLowerCase();
+    final String safe = raw.replaceAll(RegExp(r'[^a-z0-9@._+-]'), '_');
+    return '$_stateKeyPrefix${safe.isEmpty ? 'guest' : safe}';
+  }
 
   Map<String, dynamic>? readState() {
-    final String? raw = _prefs.getString(stateKey);
+    final String? raw = _prefs.getString(_key);
     if (raw == null) return null;
     try {
       return jsonDecode(raw) as Map<String, dynamic>;
@@ -57,7 +67,18 @@ class LocalJsonCache {
   }
 
   Future<void> writeState(Map<String, dynamic> state) =>
-      _prefs.setString(stateKey, jsonEncode(state));
+      _prefs.setString(_key, jsonEncode(state));
 
-  Future<void> clearState() => _prefs.remove(stateKey);
+  Future<void> clearState() => _prefs.remove(_key);
+
+  /// Removes cached data for every account on this device.
+  Future<void> clearAllStates() async {
+    final List<String> keys = _prefs
+        .getKeys()
+        .where((String k) => k == stateKey || k.startsWith(_stateKeyPrefix))
+        .toList(growable: false);
+    for (final String key in keys) {
+      await _prefs.remove(key);
+    }
+  }
 }

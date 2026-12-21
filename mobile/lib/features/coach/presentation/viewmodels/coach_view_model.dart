@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,17 +24,19 @@ class CoachViewModel extends ChangeNotifier {
     required AppStateViewModel state,
     SharedPreferences? prefs,
     CoachRemoteDataSource? remote,
+    String Function()? accountKey,
   })  : _sendMessage = sendMessage,
         _refreshInsight = refreshInsight,
         _speakReply = speakReply,
         _state = state,
         _prefs = prefs,
-        _remote = remote {
-    final String? saved = prefs?.getString(_voiceKey);
+        _remote = remote,
+        _accountKey = accountKey {
+    final String? saved = prefs?.getString(_voiceKeyScoped);
     if (saved != null && kCoachVoices.any((CoachVoice v) => v.id == saved)) {
       _voiceId = saved;
     }
-    final String? savedModel = prefs?.getString(_aiModelKey);
+    final String? savedModel = prefs?.getString(_aiModelKeyScoped);
     if (savedModel != null && kAiModelOptions.any((AiModelOption m) => m.id == savedModel)) {
       _aiModel = savedModel;
     }
@@ -41,6 +44,15 @@ class CoachViewModel extends ChangeNotifier {
 
   static const String _voiceKey = 'ma3ak_coach_voice_id';
   static const String _aiModelKey = 'ma3ak_ai_model';
+  final String Function()? _accountKey;
+
+  String get _accountSuffix {
+    final String raw = (_accountKey?.call() ?? '').trim().toLowerCase();
+    return raw.isEmpty ? 'default' : raw.replaceAll(RegExp(r'[^a-z0-9@._+-]'), '_');
+  }
+
+  String get _voiceKeyScoped => '${_voiceKey}_$_accountSuffix';
+  String get _aiModelKeyScoped => '${_aiModelKey}_$_accountSuffix';
 
   final SendCoachMessageUseCase _sendMessage;
   final RefreshInsightUseCase _refreshInsight;
@@ -58,8 +70,10 @@ class CoachViewModel extends ChangeNotifier {
   String _voiceId = kCoachVoices.first.id;
   String _aiModel = kAiModelOptions.first.id;
   String? _error;
+  String? _streamingReply;
 
   bool get sending => _sending;
+  String? get streamingReply => _streamingReply;
   bool get refreshingInsight => _refreshingInsight;
   bool get autoSpeak => _autoSpeak;
   bool get speaking => _speaking;
@@ -75,14 +89,14 @@ class CoachViewModel extends ChangeNotifier {
     if (!kCoachVoices.any((CoachVoice v) => v.id == id)) return;
     _voiceId = id;
     notifyListeners();
-    await _prefs?.setString(_voiceKey, id);
+    await _prefs?.setString(_voiceKeyScoped, id);
   }
 
   Future<void> setAiModel(String id) async {
     if (!kAiModelOptions.any((AiModelOption m) => m.id == id)) return;
     _aiModel = id;
     notifyListeners();
-    await _prefs?.setString(_aiModelKey, id);
+    await _prefs?.setString(_aiModelKeyScoped, id);
   }
 
   void toggleAutoSpeak() {
@@ -97,8 +111,9 @@ class CoachViewModel extends ChangeNotifier {
 
   /// Synthesizes the reply on the server with the selected voice and plays it aloud.
   ///
-  /// The text is split into short fragments. The next fragment is synthesized
-  /// while the current one plays, so the first sound starts quickly.
+  /// The reply streams from `/api/coach/tts-stream` as raw PCM audio. Audio is
+  /// played in small batches as soon as it arrives, so the first sound starts
+  /// quickly. If streaming fails, it falls back to short sentence fragments.
   Future<void> speak(String text, {required String lang, String? voiceId}) async {
     final String content = text.trim();
     if (content.isEmpty) return;
@@ -106,23 +121,69 @@ class CoachViewModel extends ChangeNotifier {
     _speaking = true;
     notifyListeners();
     unawaited(CoachSpeech.stop());
+    final String id = voiceId ?? _voiceId;
+    bool startedAudio = false;
     try {
-      final List<String> parts = _splitForSpeech(content);
-      final String id = voiceId ?? _voiceId;
+      if (_remote != null) {
+        final BytesBuilder pcm = BytesBuilder(copy: false);
+        int sampleRate = 24000;
+        bool sawPcm = false;
+        try {
+          await for (final Map<String, dynamic> evt
+              in _remote.ttsStream(text: content, lang: lang, voiceId: id)) {
+            if (session != _speakSession) return;
+            final dynamic sr = evt['sampleRate'];
+            if (sr is num && sr > 0) sampleRate = sr.toInt();
+            final String chunk = (evt['chunk'] ?? '').toString();
+            if (chunk.isNotEmpty) {
+              try {
+                pcm.add(base64Decode(chunk));
+              } catch (_) {
+                // Ignore a malformed audio chunk.
+              }
+              sawPcm = true;
+              // First batch is short (0.5s) for a fast start; later ones are longer.
+              final int threshold = startedAudio ? 144000 : 24000;
+              if (pcm.length >= threshold) {
+                final Uint8List wav = _pcmToWav(pcm.takeBytes(), sampleRate);
+                startedAudio = true;
+                if (session != _speakSession) return;
+                await CoachSpeech.playBytes(wav, mimeType: 'audio/wav');
+              }
+            }
+            final String inline = (evt['audioBase64'] ?? '').toString();
+            if (inline.isNotEmpty && !startedAudio && !sawPcm) {
+              final String mime = (evt['mimeType'] ?? 'audio/wav').toString();
+              if (session != _speakSession) return;
+              startedAudio = true;
+              await CoachSpeech.playAndWait(inline, mimeType: mime);
+            }
+          }
+        } catch (_) {
+          // Stream failed; fall back below when nothing has played yet.
+        }
+        if (session != _speakSession) return;
+        if (pcm.length > 0) {
+          final Uint8List wav = _pcmToWav(pcm.takeBytes(), sampleRate);
+          startedAudio = true;
+          await CoachSpeech.playBytes(wav, mimeType: 'audio/wav');
+        }
+        if (startedAudio) return;
+      }
 
+      // Fallback: split into short fragments and synthesize each one.
+      final List<String> parts = _splitForSpeech(content);
       Future<Map<String, dynamic>> synth(String part) => _speakReply(
             text: part,
             lang: lang,
             voiceId: id,
           );
-
       Future<Map<String, dynamic>>? next;
       for (int i = 0; i < parts.length; i++) {
         if (session != _speakSession) return;
         final Map<String, dynamic> data = await (next ?? synth(parts[i]));
         next = null;
         if (session != _speakSession) return;
-        // Warm up the next fragment while this one is being played.
         if (i + 1 < parts.length) {
           next = synth(parts[i + 1]);
         }
@@ -145,6 +206,35 @@ class CoachViewModel extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Wraps raw 16-bit mono PCM samples in a WAV header for the audio player.
+  static Uint8List _pcmToWav(Uint8List pcm, int sampleRate) {
+    final int dataLen = pcm.length;
+    final ByteData header = ByteData(44);
+    void ascii(int offset, String text) {
+      for (int i = 0; i < text.length; i++) {
+        header.setUint8(offset + i, text.codeUnitAt(i));
+      }
+    }
+
+    ascii(0, 'RIFF');
+    header.setUint32(4, 36 + dataLen, Endian.little);
+    ascii(8, 'WAVE');
+    ascii(12, 'fmt ');
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, 1, Endian.little);
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, sampleRate * 2, Endian.little);
+    header.setUint16(32, 2, Endian.little);
+    header.setUint16(34, 16, Endian.little);
+    ascii(36, 'data');
+    header.setUint32(40, dataLen, Endian.little);
+    final BytesBuilder builder = BytesBuilder(copy: false);
+    builder.add(header.buffer.asUint8List());
+    builder.add(pcm);
+    return builder.toBytes();
   }
 
   /// Splits a reply into short sentence fragments for fast speech playback.
@@ -211,6 +301,47 @@ class CoachViewModel extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Reads one coach reply, updating [_streamingReply] as partial text arrives.
+  Future<Map<String, dynamic>> _collectStream({
+    required List<ChatMessage> messages,
+    required List<Habit> habits,
+    required List<TaskItem> tasks,
+    required String userName,
+    required String lang,
+    String? profileText,
+    bool allowTools = true,
+    List<Map<String, dynamic>>? toolExchange,
+    String? preferredModel,
+    Map<String, dynamic>? coachProfile,
+    List<String>? learnedFacts,
+  }) async {
+    Map<String, dynamic> last = <String, dynamic>{};
+    await for (final Map<String, dynamic> evt in _sendMessage.callStream(
+      messages: messages,
+      habits: habits,
+      tasks: tasks,
+      userName: userName,
+      lang: lang,
+      profileText: profileText,
+      allowTools: allowTools,
+      toolExchange: toolExchange,
+      preferredModel: preferredModel,
+      coachProfile: coachProfile,
+      learnedFacts: learnedFacts,
+    )) {
+      final String partial = (evt['partial'] ?? '').toString();
+      if (partial.isNotEmpty) {
+        _streamingReply = partial;
+        notifyListeners();
+      }
+      last = evt;
+    }
+    if (last.isEmpty && _streamingReply != null && _streamingReply!.isNotEmpty) {
+      last = <String, dynamic>{'reply': _streamingReply};
+    }
+    return last;
+  }
+
   /// Sends the user's text to the coach, executes any returned tool calls locally,
   /// asks for a final confirmation, then stores both messages.
   Future<void> send(String text, {required String lang}) async {
@@ -218,6 +349,7 @@ class CoachViewModel extends ChangeNotifier {
     if (content.isEmpty || _sending) return;
     _sending = true;
     _error = null;
+    _streamingReply = null;
     final DateTime now = DateTime.now();
     final ChatMessage userMessage = ChatMessage(
       id: 'msg_u_${now.microsecondsSinceEpoch}',
@@ -229,7 +361,9 @@ class CoachViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final Map<String, dynamic> first = await _sendMessage(
+      // Plain chat streams token by token so the reply appears before it is
+      // finished. Action requests fall back to a single JSON response.
+      final Map<String, dynamic> first = await _collectStream(
         messages: _state.state.messages.length > 20
             ? _state.state.messages.sublist(_state.state.messages.length - 20)
             : <ChatMessage>[..._state.state.messages],
@@ -242,10 +376,14 @@ class CoachViewModel extends ChangeNotifier {
         coachProfile: _parseCoachProfile(_state.state.coachProfileJson),
         learnedFacts: _state.state.learnedFacts,
       );
-      String reply = (first['reply'] ?? '').toString().trim();
+      String reply = (first['reply'] ?? _streamingReply ?? '').toString().trim();
       final List<Map<String, dynamic>> exchange = <Map<String, dynamic>>[];
       final List<String> executedLabels = <String>[];
       final dynamic rawCalls = first['toolCalls'];
+      // Only ask the model for a confirmation round when it is needed: an empty
+      // reply or a tool that failed. A normal tool reply is already complete,
+      // so skipping that round saves one full AI request.
+      bool needsFollowUp = reply.isEmpty;
       if (rawCalls is List) {
         for (final dynamic raw in rawCalls) {
           if (raw is! Map) continue;
@@ -255,12 +393,19 @@ class CoachViewModel extends ChangeNotifier {
               ? Map<String, dynamic>.from(raw['args'] as Map)
               : <String, dynamic>{};
           final Map<String, dynamic> output = _executeTool(name, args, lang, executedLabels);
+          if (output['ok'] == false ||
+              output['alreadyExists'] == true ||
+              output['ambiguous'] == true) {
+            needsFollowUp = true;
+          }
           exchange.add(<String, dynamic>{'name': name, 'args': args, 'response': output});
         }
       }
-      if (exchange.isNotEmpty) {
+      if (exchange.isNotEmpty && needsFollowUp) {
+        _streamingReply = null;
+        notifyListeners();
         try {
-          final Map<String, dynamic> followUp = await _sendMessage(
+          final Map<String, dynamic> followUp = await _collectStream(
             messages: _state.state.messages.length > 20
                 ? _state.state.messages.sublist(_state.state.messages.length - 20)
                 : <ChatMessage>[..._state.state.messages],
@@ -275,7 +420,7 @@ class CoachViewModel extends ChangeNotifier {
             coachProfile: _parseCoachProfile(_state.state.coachProfileJson),
             learnedFacts: _state.state.learnedFacts,
           );
-          final String followUpReply = (followUp['reply'] ?? '').toString().trim();
+          final String followUpReply = (followUp['reply'] ?? _streamingReply ?? '').toString().trim();
           if (followUpReply.isNotEmpty) reply = followUpReply;
         } catch (_) {
           // Keep the first reply or the deterministic confirmation below.
@@ -287,6 +432,7 @@ class CoachViewModel extends ChangeNotifier {
             : 'تم التنفيذ: ${executedLabels.join('، ')}.';
       }
       final String replyText = reply.trim().isEmpty ? '...' : reply.trim();
+      _streamingReply = null;
       _state.addMessage(ChatMessage(
         id: 'msg_a_${DateTime.now().microsecondsSinceEpoch}',
         role: 'assistant',
@@ -301,10 +447,13 @@ class CoachViewModel extends ChangeNotifier {
       }
       await _state.flush();
     } on ApiException catch (e) {
+      _streamingReply = null;
       _error = e.message;
     } catch (_) {
+      _streamingReply = null;
       _error = 'Could not reach the coach.';
     } finally {
+      _streamingReply = null;
       _sending = false;
       notifyListeners();
     }

@@ -63,11 +63,13 @@ import {
   resolveHabitBilingualNamesWithRetry,
 } from "./utils/habitDuplicateModel";
 import { applyMessageDelete, applyUserMessageEdit } from "./utils/coachPrompt";
-import { fetchState, saveState as saveRemoteState } from "./services/stateService";
+import { fetchState, scheduleStateSave, flushStateSave } from "./services/stateService";
 import {
-  TOKEN_KEY,
   consumeOAuthRedirect,
+  getAccessToken,
   refreshAccessToken,
+  setAccessToken,
+  signOutSupabase,
 } from "./supabaseAuth";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { AuthScreen } from "./components/AuthScreen";
@@ -129,6 +131,15 @@ const USER_DECLINED_TOOL_MESSAGE =
 
 const STORAGE_KEY = "ma3ak_app_state_v1";
 const GUIDE_SEEN_KEY = "ma3ak_feature_guide_seen_v1";
+
+// Remove legacy offline accounts that stored passwords in the browser.
+try {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem("ma3ak_local_accounts_v1");
+  }
+} catch {
+  // Ignore storage errors.
+}
 
 const INITIAL_HABITS: Habit[] = [
   {
@@ -615,6 +626,9 @@ export default function App() {
   // Guards the web->backend sync against the write-back loop that fires when
   // applyRemoteState pushes backend data into local state.
   const isApplyingRemoteRef = useRef<boolean>(false);
+  // Backend saves wait until the signed-in account's remote state has loaded,
+  // so one account can never push its data into another account.
+  const remoteHydratedRef = useRef<boolean>(false);
   // Debounces backend saves so a burst of edits costs one PUT, not many.
   const saveTimerRef = useRef<number | null>(null);
   const latestPayloadRef = useRef<Record<string, unknown> | null>(null);
@@ -622,8 +636,8 @@ export default function App() {
   // Apply a remote (backend) persisted state onto the local React state.
   const applyRemoteState = useCallback((remote: Record<string, unknown>) => {
     isApplyingRemoteRef.current = true;
+    remoteHydratedRef.current = true;
     try {
-      if (typeof remote.screen === "string") setScreen(remote.screen as ScreenId);
       if (typeof remote.lang === "string") setLang(remote.lang as Language);
       if (typeof remote.theme === "string") setTheme(remote.theme as ThemeMode);
       if (typeof remote.userFirstName === "string") setUserFirstName(remote.userFirstName as string);
@@ -703,7 +717,7 @@ export default function App() {
       try {
         const oauth = consumeOAuthRedirect();
         if (oauth?.token) {
-          sessionStorage.setItem(TOKEN_KEY, oauth.token);
+          setAccessToken(oauth.token);
           if (oauth.profile) {
             const p = oauth.profile;
             if (p.firstName) setUserFirstName(p.firstName);
@@ -716,10 +730,16 @@ export default function App() {
       } catch {
         // ignore
       }
-      const token = sessionStorage.getItem(TOKEN_KEY);
-      if (!token) return;
+      let token = getAccessToken();
+      if (!token) token = await refreshAccessToken();
+      if (!token) {
+        remoteHydratedRef.current = true;
+        return;
+      }
       const remote = await fetchState();
-      if (cancelled || !remote) return;
+      if (cancelled) return;
+      remoteHydratedRef.current = true;
+      if (!remote) return;
       applyRemoteState(remote);
     };
     run();
@@ -727,6 +747,20 @@ export default function App() {
       cancelled = true;
     };
   }, [applyRemoteState]);
+
+  // Send the newest state before the tab is hidden or closed, so a save is not lost.
+  useEffect(() => {
+    const onHide = () => flushStateSave();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushStateSave();
+    };
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 
   // Show simple first-time user feature guide once upon entering the main app
   useEffect(() => {
@@ -830,20 +864,22 @@ export default function App() {
     // coachProfile, userGender and learnedFacts are web-only fields: they are
     // kept in localStorage and are not part of the backend PersistedStateDto,
     // so the backend simply ignores them on PUT and never returns them on GET.
-    if (!isApplyingRemoteRef.current) {
-      latestPayloadRef.current = payload as unknown as Record<string, unknown>;
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null;
-        const latest = latestPayloadRef.current;
-        if (latest) {
-          void saveRemoteState(latest).then((ok) => {
-            if (!ok) console.warn("[state] background save failed; will retry on next change");
-          });
-        }
-      }, 1500);
+    if (!isApplyingRemoteRef.current && remoteHydratedRef.current && getAccessToken()) {
+      // Send only the fields that the backend PersistedStateDto understands,
+      // so web and mobile share one identical data shape.
+      const backendKeys = new Set([
+        'lang', 'theme', 'userFirstName', 'userLastName', 'userName',
+        'userGender', 'userEmail', 'userAvatar', 'userProfileText', 'habits',
+        'tasks', 'habitProofs', 'insight', 'messages', 'notificationSettings',
+        'bedtimeSettings', 'notifications', 'triggeredKeys', 'snoozedUntil',
+        'joinedChallengeIds', 'reflections', 'focusHistory', 'guideSeen',
+        'coachProfileJson', 'learnedFactsJson',
+      ]);
+      const backendPayload = Object.fromEntries(
+        Object.entries(payload).filter(([key]) => backendKeys.has(key))
+      ) as Record<string, unknown>;
+      latestPayloadRef.current = backendPayload;
+      scheduleStateSave(backendPayload);
     }
   }, [
     screen,
@@ -3976,6 +4012,9 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onBack={() => setScreen(ScreenId.WELCOME)}
           onAuthenticated={(first, last, email, avatarUrl) => {
+            // Start clean for the account that just signed in.
+            handleResetData();
+            remoteHydratedRef.current = false;
             setUserFirstName(first);
             setUserLastName(last);
             setUserEmail(email);
@@ -3983,6 +4022,17 @@ export default function App() {
               setUserAvatar(avatarUrl);
             }
             setScreen(ScreenId.PROFILING);
+            // Pull the shared backend state so web and mobile see the same data.
+            void fetchState().then((remote) => {
+              remoteHydratedRef.current = true;
+              if (!remote) return;
+              const hasData =
+                (Array.isArray(remote.habits) && remote.habits.length > 0) ||
+                (Array.isArray(remote.tasks) && remote.tasks.length > 0) ||
+                (typeof remote.userProfileText === "string" &&
+                  remote.userProfileText.trim().length > 0);
+              if (hasData) applyRemoteState(remote);
+            });
           }}
         />
       </div>
@@ -4006,20 +4056,12 @@ export default function App() {
             }
             if (first.trim()) setUserFirstName(first.trim());
             setUserLastName(last.trim());
-            try {
-              localStorage.removeItem(GUIDE_SEEN_KEY);
-            } catch {
-              // Ignore storage errors
-            }
+            safeStorage.removeItem(GUIDE_SEEN_KEY);
             setScreen(ScreenId.DASHBOARD);
             setGuideOpen(true);
           }}
           onSkip={() => {
-            try {
-              localStorage.removeItem(GUIDE_SEEN_KEY);
-            } catch {
-              // Ignore storage errors
-            }
+            safeStorage.removeItem(GUIDE_SEEN_KEY);
             setScreen(ScreenId.DASHBOARD);
             setGuideOpen(true);
           }}
@@ -4047,6 +4089,10 @@ export default function App() {
         onToggleBedtime={handleToggleBedtimeQuick}
         onToggleLang={toggleLang}
         onLogout={() => {
+          void flushStateSave();
+          remoteHydratedRef.current = false;
+          void signOutSupabase();
+          handleResetData();
           setScreen(ScreenId.WELCOME);
         }}
       >

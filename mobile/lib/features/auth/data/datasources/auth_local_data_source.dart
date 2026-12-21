@@ -47,7 +47,7 @@ class AuthLocalDataSource {
   Future<void> clear() async {
     await _tokens.clear();
     await _prefs.remove(_userKey);
-    // Drop the cached app state so the next account never sees old data.
-    await _prefs.remove(LocalJsonCache.stateKey);
+    // Drop cached app state for every account on this device.
+    await LocalJsonCache(_prefs).clearAllStates();
   }
 }

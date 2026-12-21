@@ -8,8 +8,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/password_policy.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../../superwall_setup.dart';
-import '../../../app_state/presentation/viewmodels/app_state_view_model.dart';
-import '../../domain/entities/auth_session.dart';
 import '../viewmodels/auth_view_model.dart';
 import '../widgets/auth_scaffold.dart';
 import '../widgets/google_sign_in_button.dart';
@@ -57,20 +55,7 @@ class _SignupScreenState extends State<SignupScreen> {
     final AuthViewModel auth = context.read<AuthViewModel>();
     final bool ok = await auth.signInWithGoogle();
     if (!mounted || !ok) return;
-
-    final AppStateViewModel state = context.read<AppStateViewModel>();
-    await state.load();
-    final AuthUser? user = auth.user;
-    if (mounted && user != null && state.state.userFirstName.trim().isEmpty) {
-      state.greet(AuthIdentity(
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-      ));
-    }
-    if (!mounted) return;
-    final bool isNew = state.state.habits.isEmpty && state.state.userProfileText.trim().isEmpty;
-    context.go(isNew ? '/onboarding' : '/home');
+    context.go('/onboarding');
   }
 
   Future<void> _submit() async {
@@ -99,8 +84,7 @@ class _SignupScreenState extends State<SignupScreen> {
     if (!mounted) return;
     if (ok) {
       recordSignupCompleted();
-      await context.read<AppStateViewModel>().load();
-      if (mounted) context.go('/onboarding');
+      context.go('/onboarding');
     }
   }
 

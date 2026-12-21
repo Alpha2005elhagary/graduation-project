@@ -320,7 +320,6 @@ class BedtimeSettings {
 /// The whole persisted document for one account.
 class AppState {
   const AppState({
-    this.screen = 'dashboard',
     this.lang = 'ar',
     this.theme = 'light',
     this.userFirstName = '',
@@ -367,7 +366,6 @@ class AppState {
     this.guideSeen = false,
   });
 
-  final String screen;
   final String lang;
   final String theme;
   final String userFirstName;
@@ -443,7 +441,6 @@ class AppState {
     bool? guideSeen,
   }) {
     return AppState(
-      screen: screen,
       lang: lang ?? this.lang,
       theme: theme ?? this.theme,
       userFirstName: userFirstName ?? this.userFirstName,

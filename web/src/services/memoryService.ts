@@ -6,6 +6,26 @@ import {
   Language,
   ProofVerificationResult,
 } from "../types";
+import { getAccessToken, getTokenEmail } from "../supabaseAuth";
+
+// Auth keys must stay unscoped so the browser can find the signed-in session.
+const AUTH_STORAGE_KEYS = new Set([
+  "ma3ak_api_token",
+  "ma3ak_refresh_token",
+  "ma3ak_google_profile",
+]);
+
+/** Prefix for all per-user browser data. Every account gets its own keys. */
+export function getAccountStoragePrefix(): string {
+  const token = getAccessToken();
+  const email = token ? getTokenEmail(token) : "";
+  return email ? `ma3ak_acct_${email}_` : "ma3ak_acct_guest_";
+}
+
+export function accountScopedKey(key: string): string {
+  if (AUTH_STORAGE_KEYS.has(key) || key.startsWith("ma3ak_acct_")) return key;
+  return getAccountStoragePrefix() + key;
+}
 
 export const APP_STATE_STORAGE_KEY = "ma3ak_app_state_v1";
 export const VERIFIED_PROOFS_CACHE_KEY = "ma3ak_verified_proofs_v1";
@@ -36,14 +56,14 @@ function hasLocalStorage(): boolean {
 export function evictOldThumbnailsFromStorage(): void {
   if (!hasLocalStorage()) return;
   try {
-    window.localStorage.removeItem(VERIFIED_PROOFS_CACHE_KEY);
-    window.localStorage.removeItem(SUBMITTED_PROOF_HASHES_KEY);
+    window.localStorage.removeItem(accountScopedKey(VERIFIED_PROOFS_CACHE_KEY));
+    window.localStorage.removeItem(accountScopedKey(SUBMITTED_PROOF_HASHES_KEY));
   } catch {
     // Ignore cache eviction errors
   }
 
   try {
-    const rawState = window.localStorage.getItem(APP_STATE_STORAGE_KEY);
+    const rawState = window.localStorage.getItem(accountScopedKey(APP_STATE_STORAGE_KEY));
     if (!rawState) return;
     const parsed = JSON.parse(rawState) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") return;
@@ -74,7 +94,7 @@ export function evictOldThumbnailsFromStorage(): void {
     }
 
     if (modified) {
-      window.localStorage.setItem(APP_STATE_STORAGE_KEY, JSON.stringify(parsed));
+      window.localStorage.setItem(accountScopedKey(APP_STATE_STORAGE_KEY), JSON.stringify(parsed));
     }
   } catch {
     // Never throw from storage cleanup
@@ -85,7 +105,8 @@ export const safeStorage = {
   getString(key: string, fallback = ""): string {
     if (!hasLocalStorage()) return fallback;
     try {
-      const value = window.localStorage.getItem(key);
+      const scoped = accountScopedKey(key);
+      const value = window.localStorage.getItem(scoped);
       return typeof value === "string" ? value : fallback;
     } catch {
       return fallback;
@@ -95,13 +116,13 @@ export const safeStorage = {
   setString(key: string, value: string): boolean {
     if (!hasLocalStorage()) return false;
     try {
-      window.localStorage.setItem(key, value);
+      window.localStorage.setItem(accountScopedKey(key), value);
       return true;
     } catch (err) {
       if (isQuotaExceededError(err)) {
         evictOldThumbnailsFromStorage();
         try {
-          window.localStorage.setItem(key, value);
+          window.localStorage.setItem(accountScopedKey(key), value);
           return true;
         } catch {
           return false;
@@ -114,7 +135,7 @@ export const safeStorage = {
   removeItem(key: string): void {
     if (!hasLocalStorage()) return;
     try {
-      window.localStorage.removeItem(key);
+      window.localStorage.removeItem(accountScopedKey(key));
     } catch {
       // Ignore storage removal errors
     }
@@ -127,7 +148,7 @@ export const safeStorage = {
   ): T {
     if (!hasLocalStorage()) return fallback;
     try {
-      const raw = window.localStorage.getItem(key);
+      const raw = window.localStorage.getItem(accountScopedKey(key));
       if (!raw) return fallback;
       const parsed = JSON.parse(raw) as unknown;
       if (validate && !validate(parsed)) {

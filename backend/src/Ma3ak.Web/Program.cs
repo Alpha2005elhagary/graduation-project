@@ -57,10 +57,30 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ClockSkew = TimeSpan.FromMinutes(1),
         };
 
-        if (!string.IsNullOrWhiteSpace(supabase.JwtSecret))
+        // Support both ES256/RS256 (Supabase's current asymmetric signing keys,
+        // fetched from JWKS) and the legacy HS256 symmetric secret.
+        tvp.IssuerSigningKeyResolver = (token, securityToken, keyId, validationParameters) =>
         {
-            tvp.IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(supabase.JwtSecret));
-        }
+            var keys = new List<SecurityKey>();
+            if (!string.IsNullOrWhiteSpace(supabase.JwtSecret))
+            {
+                keys.Add(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(supabase.JwtSecret)));
+            }
+            if (!string.IsNullOrWhiteSpace(supabase.Url) && options.ConfigurationManager is not null)
+            {
+                try
+                {
+                    var config = options.ConfigurationManager.GetConfigurationAsync(CancellationToken.None)
+                        .GetAwaiter().GetResult();
+                    if (config?.SigningKeys is not null) keys.AddRange(config.SigningKeys);
+                }
+                catch
+                {
+                    // Fall back to whatever keys we already have.
+                }
+            }
+            return keys;
+        };
 
         options.TokenValidationParameters = tvp;
 

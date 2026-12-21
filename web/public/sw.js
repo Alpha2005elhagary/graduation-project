@@ -1,4 +1,4 @@
-const CACHE = 'ma3ak-v3';
+const CACHE = 'ma3ak-v4';
 const PRECACHE = ['/app/', '/app/manifest.json', '/app/icons/icon-192.png', '/app/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

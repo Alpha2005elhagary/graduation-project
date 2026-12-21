@@ -617,6 +617,7 @@ export default function App() {
   const [isRefreshingInsight, setIsRefreshingInsight] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [recoveryNonce, setRecoveryNonce] = useState(0);
+  const [remoteReady, setRemoteReady] = useState<boolean>(() => !getAccessToken());
   const [themeCrossFade, setThemeCrossFade] = useState<{
     key: number;
     fromTheme: ThemeMode;
@@ -734,13 +735,20 @@ export default function App() {
       if (!token) token = await refreshAccessToken();
       if (!token) {
         remoteHydratedRef.current = true;
+        setRemoteReady(true);
         return;
       }
       const remote = await fetchState();
       if (cancelled) return;
       remoteHydratedRef.current = true;
-      if (!remote) return;
+      if (!remote) {
+        // Never show cached data for a different account: sign out instead.
+        await signOutSupabase();
+        window.location.reload();
+        return;
+      }
       applyRemoteState(remote);
+      setRemoteReady(true);
     };
     run();
     return () => {
@@ -4407,6 +4415,14 @@ export default function App() {
 
         <ConfettiBurst triggerKey={trophyConfettiKey} />
       </>
+    );
+  }
+
+  if (getAccessToken() && !remoteReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
+      </div>
     );
   }
 

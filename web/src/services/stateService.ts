@@ -16,23 +16,35 @@ const withRefresh = async (fn: () => Promise<Response>): Promise<Response> => {
 
 export const getAuthToken = (): string | null => getAccessToken();
 
-export const fetchState = async (): Promise<Record<string, unknown> | null> => {
+export interface FetchStateResult {
+  status: number;
+  data: Record<string, unknown> | null;
+}
+
+/** Fetches the backend state and reports the HTTP status so callers can tell a
+ * real auth failure (401) from an empty/null payload. */
+export const fetchStateResult = async (): Promise<FetchStateResult> => {
   const token = getAuthToken();
-  if (!token) return null;
+  if (!token) return { status: 401, data: null };
   try {
     const res = await withRefresh(() =>
       fetch("/api/state", { headers: { ...authHeader() } })
     );
     if (!res.ok) {
       console.error("[state] fetchState failed:", res.status, await res.text().catch(() => ""));
-      return null;
+      return { status: res.status, data: null };
     }
     const data = (await res.json()) as Record<string, unknown>;
-    return data && typeof data === "object" ? data : null;
+    return { status: res.status, data: data && typeof data === "object" ? data : null };
   } catch (e) {
     console.error("[state] fetchState error:", e);
-    return null;
+    return { status: 0, data: null };
   }
+};
+
+export const fetchState = async (): Promise<Record<string, unknown> | null> => {
+  const result = await fetchStateResult();
+  return result.data;
 };
 
 export const saveState = async (

@@ -63,7 +63,7 @@ import {
   resolveHabitBilingualNamesWithRetry,
 } from "./utils/habitDuplicateModel";
 import { applyMessageDelete, applyUserMessageEdit } from "./utils/coachPrompt";
-import { fetchState, scheduleStateSave, flushStateSave } from "./services/stateService";
+import { fetchState, fetchStateResult, scheduleStateSave, flushStateSave } from "./services/stateService";
 import {
   consumeOAuthRedirect,
   getAccessToken,
@@ -738,16 +738,19 @@ export default function App() {
         setRemoteReady(true);
         return;
       }
-      const remote = await fetchState();
+      const result = await fetchStateResult();
       if (cancelled) return;
       remoteHydratedRef.current = true;
-      if (!remote) {
-        // Never show cached data for a different account: sign out instead.
+      if (result.status === 401) {
+        // Real auth failure: token invalid/expired and refresh failed.
         await signOutSupabase();
         window.location.reload();
         return;
       }
-      applyRemoteState(remote);
+      if (result.data) {
+        applyRemoteState(result.data);
+      }
+      // Safe fallback: keep current/default state for empty or network-error results.
       setRemoteReady(true);
     };
     run();
